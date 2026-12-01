@@ -57,6 +57,16 @@ Calling `setup()` is optional; the defaults are used without it.
                 was closed with |:bdelete|, |:bwipeout|, |:quit| or
                 |CTRL-W_c|.
 
+                                                         *docker-panel-buffer*
+The panel is a scratch buffer with 'filetype' `docker-panel`, unlisted and
+not modifiable. Its window has 'winfixbuf' and 'winfixwidth' set, so other
+buffers cannot be opened in it. Use the filetype to customise it: >lua
+    vim.api.nvim_create_autocmd("FileType", {
+        pattern = "docker-panel",
+        callback = function() vim.wo.cursorline = false end,
+    })
+<
+
 ==============================================================================
 5. CONFIGURATION                                        *docker-configuration*
 

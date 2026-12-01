@@ -1,47 +1,159 @@
----Right-side panel lifecycle (nui.split).
----Open state is always derived from live window/buffer validity, so closing the
----panel from outside (:bd, :bw, :q, <C-w>c) never desyncs :Docker toggling.
+---Side panel lifecycle (nui.split).
+---
+---Open state is always derived from live window/buffer validity, never stored as a
+---boolean. Closing the panel from outside (:bd, :bw, :q, <C-w>c, ...) wipes the
+---buffer (bufhidden=wipe) or unloads it, and the DockerPanel autocmds drop our
+---references, so the next :Docker always mounts a fresh split.
 
 local M = {}
 
----@type NuiSplit|nil
-local split = nil
+local AUGROUP = "DockerPanel"
+
+local state = {
+    ---@type NuiSplit|nil
+    split = nil,
+    ---Bumped on every close; async work started under an older generation must
+    ---drop its result (see M.generation()).
+    gen = 0,
+}
 
 ---@return boolean
 function M.is_open()
+    local split = state.split
     return split ~= nil
         and split.winid ~= nil
         and vim.api.nvim_win_is_valid(split.winid)
         and split.bufnr ~= nil
         and vim.api.nvim_buf_is_valid(split.bufnr)
+        and vim.api.nvim_win_get_buf(split.winid) == split.bufnr
 end
 
----TODO(step 3): build a fresh NuiSplit, mount it, set buffer options, keymaps
----and the DockerPanel autocmds (BufWipeout/BufDelete/BufUnload/WinClosed → reset).
+---Current panel generation. Capture it before starting async work and compare
+---when the result arrives; a mismatch means the panel was closed meanwhile.
+---@return integer
+function M.generation()
+    return state.gen
+end
+
+---@return integer|nil bufnr, integer|nil winid
+function M.handles()
+    if not M.is_open() then
+        return nil, nil
+    end
+    return state.split.bufnr, state.split.winid
+end
+
+---Drop our references and stop panel work. Idempotent and safe to call from
+---autocmds while the buffer is being deleted.
+---@return NuiSplit|nil split The split that was attached, if any
+local function detach()
+    vim.api.nvim_create_augroup(AUGROUP, { clear = true })
+    require("docker.ui.spinner").stop_all()
+    state.gen = state.gen + 1
+    local split = state.split
+    state.split = nil
+    return split
+end
+
+---The panel was closed from outside (:bd, :bw, :q, <C-w>c, :e in the panel...).
+---Never close windows here: after `:bd` in the last window, the panel's window
+---now shows another buffer and must stay.
+---@param bufnr integer
+local function on_external_close(bufnr)
+    if not detach() then
+        return
+    end
+    -- `:bd` only unloads a buffer; wipe it so no stale "docker-panel" buffer lingers.
+    vim.schedule(function()
+        if vim.api.nvim_buf_is_valid(bufnr) then
+            pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+        end
+    end)
+end
+
+---@param split NuiSplit
+local function attach(split)
+    state.split = split
+    local bufnr = split.bufnr
+    local group = vim.api.nvim_create_augroup(AUGROUP, { clear = true })
+
+    vim.api.nvim_create_autocmd({ "BufWipeout", "BufDelete", "BufUnload" }, {
+        group = group,
+        buffer = bufnr,
+        callback = function()
+            on_external_close(bufnr)
+        end,
+    })
+    vim.api.nvim_create_autocmd("WinClosed", {
+        group = group,
+        pattern = tostring(split.winid),
+        callback = function()
+            on_external_close(bufnr)
+        end,
+    })
+end
+
+---@param split NuiSplit
+local function set_keymaps(split)
+    local opts = { noremap = true, nowait = true }
+    split:map("n", "q", function()
+        M.close()
+    end, opts)
+end
+
+---Mount a fresh split. No-op if the panel is already open.
 function M.open()
     if M.is_open() then
         return
     end
-    vim.notify("docker.nvim: panel not implemented yet", vim.log.levels.INFO)
-end
+    detach() -- clear leftovers from a panel that died without our autocmds firing
 
----TODO(step 3)
-function M.close()
-    if not M.is_open() then
+    local ok, Split = pcall(require, "nui.split")
+    if not ok then
+        vim.notify("docker.nvim: nui.nvim is required (MunifTanjim/nui.nvim)", vim.log.levels.ERROR)
         return
     end
-    M.reset()
+
+    local opts = require("docker.config").options
+    local split = Split({
+        relative = "editor",
+        position = opts.position,
+        size = opts.width,
+        enter = true,
+        buf_options = {
+            buftype = "nofile",
+            bufhidden = "wipe",
+            buflisted = false,
+            swapfile = false,
+            modifiable = false,
+            readonly = true,
+            filetype = "docker-panel",
+        },
+        win_options = {
+            number = false,
+            relativenumber = false,
+            signcolumn = "no",
+            foldcolumn = "0",
+            wrap = false,
+            spell = false,
+            list = false,
+            cursorline = true,
+            winfixwidth = true,
+            winfixbuf = true,
+        },
+    })
+
+    split:mount()
+    attach(split)
+    set_keymaps(split)
 end
 
----Idempotent cleanup: stop spinners, drop the split. Safe on a dead buffer.
----TODO(step 3/5): stop spinner timers and cancel in-flight jobs.
-function M.reset()
+---Close the panel. No-op if it is already closed.
+function M.close()
+    local split = detach()
     if split then
-        pcall(function()
-            split:unmount()
-        end)
+        pcall(split.unmount, split)
     end
-    split = nil
 end
 
 function M.toggle()

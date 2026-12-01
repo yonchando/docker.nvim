@@ -26,7 +26,11 @@ doc/docker.txt           :help docker
 
 ## Design
 - **Panel:** `nui.split`, `relative = "editor"`, position/width from config (default right, 40; `"N%"` = percentage of editor, resolved by nui at open).
-- **Robust toggle:** never store "open" as a boolean. `is_open()` = split exists and its `winid` and `bufnr` are valid. `open()` always creates a **fresh** NuiSplit. Buffer: `bufhidden=wipe`, `buflisted=false`, `filetype=docker-panel`. Autocmd group `DockerPanel` (cleared on each open): buffer-local `BufWipeout`/`BufDelete`/`BufUnload` and `WinClosed` (pattern = winid) → `reset()`. `reset()` is idempotent: it stops spinners, ignores or cancels in-flight jobs (generation counter), `pcall(unmount)`, and sets `split = nil`. `:bd`/`:bw`/`:q`/`<C-w>c` on the panel must never break the next `:Docker`.
+- **Robust toggle** (`ui/panel.lua`): never store "open" as a boolean. `is_open()` = split exists, its `winid` and `bufnr` are valid, **and** the window still shows that buffer. `open()` always creates a **fresh** NuiSplit. Buffer: `buftype=nofile`, `bufhidden=wipe`, `buflisted=false`, `modifiable=false`, `filetype=docker-panel`. Window: `winfixbuf` (blocks `:e` in the panel), `winfixwidth`.
+  - `detach()` is idempotent: it clears the `DockerPanel` augroup, calls `spinner.stop_all()`, bumps `state.gen` and sets `split = nil`.
+  - `close()` (`:Docker`/`q`) calls `detach()` **first**, so our autocmds don't fire again, then `pcall(split:unmount())`.
+  - When the panel closes from outside (buffer-local `BufWipeout`/`BufDelete`/`BufUnload` or `WinClosed` on the panel's winid), `on_external_close` calls `detach()` and then a scheduled force-wipe of the buffer (`:bd` only unloads it). It **never closes windows**: after `:bd` in the last window, that window now holds another buffer. nui's own `QuitPre`/`WinClosed` handlers stay in place and are harmless.
+  - Async work: capture `panel.generation()` before starting and drop the result if it changed. `panel.handles()` → `bufnr, winid` when open.
 - **Config:** `config.setup(opts)` deep-merges over the defaults, but list options (`list_paths`: `sections`, `spinner.frames`) are replaced whole, because `tbl_deep_extend` would merge them index by index. Each option has a rule in `rules`; failures and unknown keys are collected, reported in one `vim.notify` WARN, and reset to the default. The function returns the error list. It uses hand-written checks instead of `vim.validate` because that API changed between 0.10 and 0.11+. A new option needs: a default, a rule, and docs.
 - **State:** section data, inspect cache and expand state live in a module-level table outside the split, so reopening re-renders instantly.
 - **Async:** `vim.system({ "docker", ... }, { text = true }, cb)`; wrap the callback in `vim.schedule` before any UI work. Output uses `--format '{{json .}}'` → `vim.json.decode` per line.
@@ -50,7 +54,7 @@ doc/docker.txt           :help docker
 ## Build steps
 - [x] 1. **Structure:** module skeletons, `:Docker` command, config defaults, health check, vimdoc, README
 - [x] 2. **Config + setup:** `vim.tbl_deep_extend` merge + validation (lists replace instead of merging; invalid → warn once + default)
-- [ ] 3. **Panel:** nui Split open/close/toggle, `q`, buffer options, robust toggle after `:bd`/`:bw`/`:q`
+- [x] 3. **Panel:** nui Split open/close/toggle, `q`, buffer options, robust toggle after `:bd`/`:bw`/`:q`
 - [ ] 4. **Tree with headers:** 4 collapsed headers (`▸`/`▾`), `<CR>`/`o` toggles
 - [ ] 5. **Spinner:** animate the loading node; clean up on close
 - [ ] 6. **CLI runner:** `vim.system` + `vim.schedule`, JSON lines, errors as an error child node
