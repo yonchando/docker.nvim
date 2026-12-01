@@ -1,6 +1,6 @@
 # docker.nvim
 
-A Neovim Lua plugin. `:Docker` toggles a right-side nui.nvim panel with collapsible headers: **Containers, Images, Volumes, Networks**. Expanding a header runs `docker` asynchronously with an animated spinner, then lists the items. Containers expand into **Ports / Networks / Volumes / Env** (from `docker inspect`).
+A Neovim Lua plugin. `:Docker` toggles a right-side nui.nvim panel with collapsible headers: **Containers, Images, Volumes, Networks**. Opening the panel runs the four `docker … ls` commands asynchronously (spinners on the headers) so each header shows its count; expanding lists the items. Containers expand into **Ports / Networks / Volumes / Env** (from `docker inspect`).
 
 The plugin is built **one step at a time, when the user asks**. Do only the requested step, then tick it below.
 
@@ -39,35 +39,43 @@ doc/docker.txt           :help docker
   - Errors are made friendly: no `docker` on PATH, daemon down ("Docker daemon is not running", matching both the old "Cannot connect" message and the Docker 29+ "failed to connect to the docker API"), socket permission, otherwise the first stderr line with any `Error …:` prefix removed.
   - Timeout (`cli.timeout`, 30s): our own `vim.uv` timer sends SIGTERM. Don't use `vim.system`'s `timeout`, because the docker client traps SIGTERM and exits **143**, so code 124 never appears. Exit 130/143 or a signal means "docker was stopped".
   - Callers still check `panel.generation()` in `cb` before touching the UI.
-- **Spinner** (`ui/spinner.lua`): `spinner.start(on_frame)` → `{ stop }`. It uses a `vim.uv` timer with frames and interval from `config.options.spinner` (default 80ms, `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`). The first frame is drawn synchronously, and later ticks run through `vim.schedule_wrap`, so `on_frame` may touch the UI. `stop()` is idempotent and closes the timer. If `on_frame` errors, the spinner stops itself. `stop_all()` (called from panel `detach()`) and `count()` cover every running spinner.
+- **Spinner** (`ui/spinner.lua`): `spinner.start(on_frame)` → `{ stop }`. **One shared `vim.uv` timer** drives all spinners: every active spinner gets the same frame on each tick (in sync). The timer starts with the first spinner, stops with the last, and a fresh animation starts at frame 1. Frames and interval come from `config.options.spinner` (default 80ms, `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`). The first frame is delivered synchronously, and ticks run through `vim.schedule_wrap`. `stop()` is idempotent. A spinner whose `on_frame` errors is stopped. `stop_all()` (panel `detach()`) and `count()` cover them all.
+  - Rendering: `tree.set_loading(id, true)` renders once immediately, then spinner frames call `tree.request_render()`, which coalesces to **one render per event-loop turn** however many spinners run (≈12/s with 4 loading, not ≈50).
 - **Commands:**
   | Section | Command | Shows |
   | --- | --- | --- |
   | containers | `docker ps -a` | state icon, Names, grey (Status) |
-  | images | `docker images` | Repository:Tag, Size |
-  | volumes | `docker volume ls` | Name, Driver |
-  | networks | `docker network ls` | Name, Driver |
-- **Container details:** on first expand, `docker inspect <id>` (with a spinner) → groups:
-  - Ports ← `NetworkSettings.Ports` / `HostConfig.PortBindings` (`0.0.0.0:8080 → 80/tcp`)
-  - Networks ← `NetworkSettings.Networks` (`bridge  172.17.0.2`)
-  - Volumes ← `Mounts[]` (`/data → /var/lib/x (volume, rw)`)
-  - Env ← `Config.Env[]`
+  | images | `docker images` | in-use icon (`Containers` > 0), Repository:Tag, grey (Size) |
+  | volumes | `docker volume ls` | Name, grey (Driver) |
+  | networks | `docker network ls` | Name, grey (Driver) |
+- **Container details** (`inspect.lua`): `inspect.fetch(id, cb)` → `cli.run({ "inspect", "--type", "container", id }, …, { parse = "json" })`. `inspect.parse(data)` → `{ ports, networks, volumes, env }`, and `inspect.groups` sets the display order and titles.
+  - Ports: bindings from `NetworkSettings.Ports` (running) or `HostConfig.PortBindings` (stopped, when NetworkSettings.Ports is `{}`), plus `Config.ExposedPorts`. A host IP of `""`/`0.0.0.0`/`::` collapses to `8080 → 80/tcp` (Docker lists both v4 and v6); a specific IP gives `127.0.0.1:5432 → 5432/tcp`; exposed-only gives `9000/tcp (not published)`. Sorted numerically.
+  - Networks: `name  ip`, or the name only when the IP is empty (stopped). Sorted.
+  - Volumes: `source → dest (type, rw|ro)`. Named volumes use `Name`, not `/var/lib/docker/volumes/…`. Bind sources may be Windows paths under Docker Desktop.
+  - Env: `Config.Env` as-is.
+  - Image: `Config.Image` (nil when empty) → the first child of an expanded container, a `detail` node `<item id>:image` with `label = "Image:"` (hl `DockerGroup`), placed above the groups.
 
-  Groups show counts, and empty groups show `(none)`. Cached per container id; `R` clears it.
+  - Tree: container items have `container = ID` and are expandable. Children come from `state.details[ID]` (`{ details }` or `{ err }`) and form 4 `group` nodes (`<item id>:<key>`, text = title, `detail` = count, hl `DockerGroup`) holding `detail` lines (`<group id>:<i>`) or `(none)`. **Every node under a container sets `section`, `container` and `owner` (the item's node id)** so `R` finds it.
+  - `load_container(cid, node_id)` puts a spinner on the container line, tracks `state.detail_jobs[cid]` (one job per container), checks the generation, caches, `set_nodes`, then `restore_expanded(node_id)`.
+  - `restore_expanded(parent_id)` re-expands every node in `state.expanded` under a parent (roots when nil) and returns expanded containers that lack details. It runs on `create`, after a section reload (`apply_children`) and after a container load, which is how group expand state survives refreshes and reopen.
+  - `R` scope: if the node has `container`, clear that container's details and re-inspect it; otherwise reload the section. A Containers reload clears the whole `state.details`, and expanded containers are re-inspected automatically.
+  - Counts: section headers get `detail = #items` (`▾ Containers (5)`) once loaded; groups get their line count.
 - **Tree** (`ui/tree.lua`): one `NuiTree` per open panel (`state.tree`, dropped by `tree.reset()` from panel `detach()`). Expand state lives in `state.expanded[node.id]`, so it survives close/reopen and `:bd`.
   - Node ids: `section:<id>`. Header nodes get an empty children table `{}`, because nui's `node:expand()` is a no-op when children is nil.
   - `node.expandable` drives the ▸/▾ icon (custom `prepare_node`), independent of whether children exist yet.
   - Always pass the panel's `BUF_OPTIONS` into `NuiTree`; otherwise it sets `bufhidden=hide` and breaks the wipe-on-close cleanup.
-  - Loading data: `state.data[section_id] = { items } | { err }` is a module-level cache that survives close/reopen. `tree.load_section(id)` shows the spinner, runs `cli.run(spec.args)` (tracked in `state.jobs[id]`, so there is at most one job per section), stores the result even if the panel closed, and calls `set_nodes(child_nodes(id), "section:" .. id)` only if `panel.generation()` is unchanged. The first expand loads; later expands use the cache. `R` (`refresh_node`) reloads the section of the node under the cursor (header, item, error or `(none)` line), expands it if needed, and keeps the old children visible until the result arrives. `tree.clear_cache()` forgets everything.
-  - Item rendering: spec fields `item_icon(item) → icon, hl` and `item_detail(item) → string|nil`. `prepare_node` draws: indent → ▸/▾ slot → icon → text → ` (detail)` (`DockerDetail`, grey) → spinner. Containers: `format_item` = Names only, `item_detail` = Status, `item_icon` by `State`: 󰗠 running (`DockerRunning`→DiagnosticOk), 󰅙 exited/dead (`DockerExited`→DiagnosticError), 󰏦 paused/restarting (`DockerPaused`→DiagnosticWarn), 󰝦 other (`DockerCreated`→Comment); Material Design circles U+F05E0/F0159/F03E6/F0766. Write glyphs with Python escapes and check the bytes, because the Write tool can drop them.
+  - Loading data: `state.data[section_id] = { items } | { err }` is a module-level cache that survives close/reopen. `tree.load_section(id)` shows the spinner, runs `cli.run(spec.args)` (tracked in `state.jobs[id]`, so there is at most one job per section), stores the result even if the panel closed, and calls `set_nodes(child_nodes(id), "section:" .. id)` only if `panel.generation()` is unchanged. Each load stores `loaded_at = vim.uv.now()`. **On open** (`tree.create`), when `load_on_open` is set (default true), every section that has no data or is older than `reuse_seconds` (default 10) loads; cached lists and counts stay visible until fresh ones arrive, and expand state is untouched. With `load_on_open = false`, only expanded sections that were never loaded load on open, and the rest load on first expand. Later expands use the cache. A failed section shows `(error)` on its header (`section_count`), so failures such as docker missing are visible while collapsed. `R` (`refresh_node`) reloads the section of the node under the cursor (header, item, error or `(none)` line), expands it if needed, and keeps the old children visible until the result arrives. `tree.clear_cache()` forgets everything.
+  - Item rendering: spec fields `item_icon(item) → icon, hl` and `item_detail(item) → string|nil`. `prepare_node` draws: indent → ▸/▾ slot → icon → text → ` (detail)` (`DockerDetail`, grey) → spinner. Containers: `format_item` = Names only, `item_detail` = Status, `item_icon` by `State`: running (`DockerRunning`→DiagnosticOk), exited/dead (`DockerExited`→DiagnosticError), paused/restarting (`DockerPaused`→DiagnosticWarn), other (`DockerCreated`→Comment). Images: `item_icon` = running icon if `tonumber(Containers) > 0`, otherwise the other icon (`"N/A"` counts as unused); `item_detail` = Size.
+  - **Icons live in config** (`config.defaults.icons`: `docker`, `help`, `collapsed`, `expanded`, `state.{running,exited,paused,other}`). They are read at render time (`tree.icons()`, `sections.state_icon(key)`), so `setup()` changes apply on the next open. `sections.lua` keeps only the state → (icon key, highlight) mapping (`STATE_KEYS`); highlights stay in code. An empty icon (`""`) is hidden with no trailing space. Non-expandable nodes are padded to the arrow's display width so text lines up. Rules: every icon path must be a string (generated in a loop in `config.lua`). Write glyphs with Python escapes and check the bytes, because the Write tool can drop them.
+  - `node.label` (e.g. `Image:`) is drawn before the icon and text with `DockerGroup`.
   - Children: `kind` is `item` (`section:<id>:<ID|Name>`, de-duplicated with `#<index>` because images share an ID across tags), `empty` (`(none)`, hl `DockerEmpty`) or `error` (`result.err`, hl `DockerError`). **Every child sets `section`** so `R` works on it.
   - `tree.create` rebuilds children from the cache and auto-loads expanded sections that have no data (e.g. the panel closed mid-load). `tree.reset()` stops spinners and kills running jobs (`job:kill(15)`).
   - Loading: `tree.set_loading(node_id, bool)` / `tree.is_loading(node_id)`. `state.loading[id] = { spinner, frame }`; `prepare_node` appends ` <frame>` (hl `DockerSpinner`) after the node text. Each frame does a full `tree:render()`, which is cheap for a few lines and keeps the cursor. `tree.reset()` stops every loading spinner. Async callbacks must check `panel.generation()` before calling `set_loading`.
   - Title node: id `title`, kind `title`, the first root node. Its `prepare_node` returns **2 lines** (`  Docker` … right-aligned `󰘥 Help <?>`, then a blank line), and it is not expandable. Padding uses the panel's window width. The panel's `WinResized` autocmd calls `tree.render()` (a full re-render re-prepares the title). The cursor starts on line 3 (the first section).
-  - Highlights (all `default = true`): `DockerSection`/`DockerTitle` → Title; `DockerIcon`/`DockerTitleIcon`/`DockerHelpKey` → Special; `DockerHelpHint` → Comment; `DockerSpinner` → DiagnosticInfo.
+  - Highlights (`tree.set_highlights()`, all `default = true`): text groups **link** (`DockerSection`/`DockerTitle` → Title, `DockerHelpHint`/`DockerEmpty`/`DockerDetail` → Comment, `DockerSpinner` → DiagnosticInfo, `DockerError` → DiagnosticError, `DockerGroup` → Label, `DockerHelpKey` → Special). **Icon groups** (`DockerIcon`, `DockerTitleIcon`, `DockerRunning`, `DockerExited`, `DockerPaused`, `DockerCreated`) use `color_of(source)`, which copies only fg/ctermfg (links resolved), so glyphs never inherit italic/bold from a colourscheme (e.g. an italic Comment). It falls back to a link when the source has no fg. A `ColorScheme` autocmd (`DockerHighlights` group, registered once) re-applies them and re-renders.
 - **Keymaps:** `KEYMAPS` in `ui/panel.lua` (`{ keys, desc, fn }`) is the only place to add panel mappings. `set_keymaps` maps them, and `panel.keymaps()` feeds the `?` float, so the help is always in sync.
 - **Help float** (`ui/help.lua`): a `nui.popup` anchored to the panel window (`relative = { type = "win" }`, centred), with a rounded border titled " Keymaps ". nui draws the border as a separate float, so the content window is relative to the border window. `q`/`<Esc>`/`?` close it and return focus to the panel. `BufLeave`/`WinLeave` close it without stealing focus. Panel `detach()` calls `help.close()`, and it does nothing when the panel is narrower than 20 columns.
-- **Mappings (panel buffer):** `<CR>`/`o` toggle, `?` help, `R` refresh (step 7), `q` close.
+- **Mappings (panel buffer):** `<CR>`/`o` toggle, `?` help, `R` refresh, `q` close.
 
 ## Build steps
 - [x] 1. **Structure:** module skeletons, `:Docker` command, config defaults, health check, vimdoc, README
@@ -77,8 +85,8 @@ doc/docker.txt           :help docker
 - [x] 5. **Spinner:** animate the loading node; clean up on close
 - [x] 6. **CLI runner:** `vim.system` + `vim.schedule`, JSON lines/json/raw parsing, friendly one-line errors, timeout
 - [x] 7. **Wire up:** expand → spinner → run → children → render; errors as an error child node; cache on collapse; `R` refresh
-- [ ] 8. **Container details:** inspect → Ports / Networks / Volumes / Env collapsible groups
-- [ ] 9. **Polish:** header counts, health, README (state icons + highlights were done early, in step 7)
+- [x] 8. **Container details:** inspect → Ports / Networks / Volumes / Env collapsible groups
+- [x] 9. **Polish:** load on open (`load_on_open`, `reuse_seconds`), shared spinner timer + coalesced renders; header + group counts, `:checkhealth` configuration section (`config.errors`), README features + preview (state icons + highlights were done early, in step 7)
 - [ ] 10. *(Optional)* actions: start/stop/rm/logs
 
 ## Conventions

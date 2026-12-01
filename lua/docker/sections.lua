@@ -13,15 +13,22 @@ local M = {}
 
 local FORMAT = { "--format", "{{json .}}" }
 
----Container state → Nerd Font icon (Material Design circles) and highlight group.
-local STATE_ICONS = {
-    running = { "󰗠", "DockerRunning" }, -- nf-md-check_circle
-    exited = { "󰅙", "DockerExited" }, -- nf-md-close_circle
-    dead = { "󰅙", "DockerExited" },
-    paused = { "󰏦", "DockerPaused" }, -- nf-md-pause_circle
-    restarting = { "󰏦", "DockerPaused" },
+---Container state → key in config `icons.state`, and highlight group.
+---The glyphs themselves live in config (docker.IconsConfig).
+local STATE_KEYS = {
+    running = { "running", "DockerRunning" },
+    exited = { "exited", "DockerExited" },
+    dead = { "exited", "DockerExited" },
+    paused = { "paused", "DockerPaused" },
+    restarting = { "paused", "DockerPaused" },
 }
-local OTHER_STATE_ICON = { "󰝦", "DockerCreated" } -- nf-md-circle_outline: created, removing, unknown
+local OTHER_STATE = { "other", "DockerCreated" } -- created, removing, unknown
+
+---@param key "running"|"exited"|"paused"|"other"
+---@return string
+local function state_icon(key)
+    return require("docker.config").options.icons.state[key]
+end
 
 ---@param ... string[]
 ---@return string[]
@@ -41,8 +48,8 @@ M.specs = {
             return item.Names or "?"
         end,
         item_icon = function(item)
-            local icon = STATE_ICONS[item.State] or OTHER_STATE_ICON
-            return icon[1], icon[2]
+            local state = STATE_KEYS[item.State] or OTHER_STATE
+            return state_icon(state[1]), state[2]
         end,
         item_detail = function(item)
             local status = item.Status
@@ -54,7 +61,19 @@ M.specs = {
         title = "Images",
         args = args({ "images" }),
         format_item = function(item)
-            return string.format("%s:%s  %s", item.Repository or "?", item.Tag or "", item.Size or "")
+            return string.format("%s:%s", item.Repository or "?", item.Tag or "")
+        end,
+        -- In use = at least one container (running or stopped) was created from it.
+        -- Older Docker versions report "N/A", which counts as unused.
+        item_icon = function(item)
+            if (tonumber(item.Containers) or 0) > 0 then
+                return state_icon("running"), "DockerRunning"
+            end
+            return state_icon("other"), "DockerCreated"
+        end,
+        item_detail = function(item)
+            local size = item.Size
+            return (size and size ~= "") and size or nil
         end,
     },
     volumes = {
@@ -62,7 +81,11 @@ M.specs = {
         title = "Volumes",
         args = args({ "volume", "ls" }),
         format_item = function(item)
-            return string.format("%s  %s", item.Name or "?", item.Driver or "")
+            return item.Name or "?"
+        end,
+        item_detail = function(item)
+            local driver = item.Driver
+            return (driver and driver ~= "") and driver or nil
         end,
     },
     networks = {
@@ -70,7 +93,11 @@ M.specs = {
         title = "Networks",
         args = args({ "network", "ls" }),
         format_item = function(item)
-            return string.format("%s  %s", item.Name or "?", item.Driver or "")
+            return item.Name or "?"
+        end,
+        item_detail = function(item)
+            local driver = item.Driver
+            return (driver and driver ~= "") and driver or nil
         end,
     },
 }

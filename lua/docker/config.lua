@@ -6,11 +6,27 @@ local M = {}
 ---@field frames? string[] Animation frames shown while a docker command runs
 ---@field interval? integer Milliseconds between frames
 
+---@class docker.StateIconsConfig
+---@field running? string Running container / image in use (default 󰗠 nf-md-check_circle)
+---@field exited? string Exited or dead container (default 󰅙 nf-md-close_circle)
+---@field paused? string Paused or restarting container (default 󰏦 nf-md-pause_circle)
+---@field other? string Created/other container, unused image (default 󰝦 nf-md-circle_outline)
+
+---@class docker.IconsConfig
+---@field docker? string Title icon (default 󰡨 nf-md-docker)
+---@field help? string Help hint icon (default 󰘥 nf-md-help)
+---@field collapsed? string Collapsed node (default ▸)
+---@field expanded? string Expanded node (default ▾)
+---@field state? docker.StateIconsConfig
+
 ---@class docker.Config
 ---@field width? integer|string Panel width: columns, or a percentage of the editor ("33%")
 ---@field position? "right"|"left" Panel side
 ---@field spinner? docker.SpinnerConfig
 ---@field sections? string[] Section ids, in display order
+---@field load_on_open? boolean Load every section when the panel opens (default true); false = load on expand only
+---@field reuse_seconds? integer On open, skip sections loaded less than this many seconds ago (0 = always reload)
+---@field icons? docker.IconsConfig Icons; "" hides one. Defaults need a Nerd Font
 
 ---Section ids the plugin knows how to render.
 M.known_sections = { "containers", "images", "volumes", "networks" }
@@ -24,16 +40,40 @@ M.defaults = {
         interval = 80,
     },
     sections = { "containers", "images", "volumes", "networks" },
+    load_on_open = true,
+    reuse_seconds = 10,
+    icons = {
+        docker = "󰡨", -- nf-md-docker
+        help = "󰘥", -- nf-md-help
+        collapsed = "▸",
+        expanded = "▾",
+        state = {
+            running = "󰗠", -- nf-md-check_circle: running container, image in use
+            exited = "󰅙", -- nf-md-close_circle: exited/dead container
+            paused = "󰏦", -- nf-md-pause_circle: paused/restarting container
+            other = "󰝦", -- nf-md-circle_outline: created/other container, unused image
+        },
+    },
 }
 
 ---Active options. Starts as a copy of the defaults so `:Docker` works without `setup()`.
 ---@type docker.Config
 M.options = vim.deepcopy(M.defaults)
 
+---Validation errors from the last `setup()` call (shown by `:checkhealth docker`).
+---@type string[]
+M.errors = {}
+
 ---@param v any
 ---@return boolean
 local function is_pos_int(v)
     return type(v) == "number" and v > 0 and v % 1 == 0
+end
+
+---@param v any
+---@return boolean
+local function is_nonneg_int(v)
+    return type(v) == "number" and v >= 0 and v % 1 == 0
 end
 
 ---Columns (positive integer) or a percentage of the editor ("33%", "12.5%"), 0 < N <= 100.
@@ -98,7 +138,35 @@ local rules = {
     { path = "spinner.frames", check = is_string_list, expected = "a non-empty list of strings" },
     { path = "spinner.interval", check = is_pos_int, expected = "a positive integer (ms)" },
     { path = "sections", check = check_sections, expected = "a list of section ids" },
+    {
+        path = "load_on_open",
+        check = function(v)
+            return type(v) == "boolean"
+        end,
+        expected = "true or false",
+    },
+    { path = "reuse_seconds", check = is_nonneg_int, expected = "a non-negative integer (seconds)" },
 }
+
+---Every icon must be a string ("" hides it).
+for _, path in ipairs({
+    "icons.docker",
+    "icons.help",
+    "icons.collapsed",
+    "icons.expanded",
+    "icons.state.running",
+    "icons.state.exited",
+    "icons.state.paused",
+    "icons.state.other",
+}) do
+    table.insert(rules, {
+        path = path,
+        check = function(v)
+            return type(v) == "string"
+        end,
+        expected = 'a string ("" hides the icon)',
+    })
+end
 
 ---List-valued options are replaced as a whole, never merged index by index.
 local list_paths = { "spinner.frames", "sections" }
@@ -185,6 +253,7 @@ function M.setup(opts)
     end
 
     M.options = merged
+    M.errors = errors
 
     if #errors > 0 then
         vim.notify(

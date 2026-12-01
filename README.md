@@ -2,11 +2,36 @@
 
 A Neovim side panel for browsing Docker **containers**, **images**, **volumes** and **networks**, built with [nui.nvim](https://github.com/MunifTanjim/nui.nvim).
 
-- `:Docker` toggles a right-side panel with collapsible headers
-- Expanding a header runs `docker` in the background, shows a spinner, then lists the results
-- Containers expand further into **Ports**, **Networks**, **Volumes** and **Env**
+```
+󰡨 Docker                                         󰘥 Help <?>
 
-> Work in progress. See `CLAUDE.md` for the build plan.
+▾ Containers (5)
+  ▾ 󰗠 docker-env-otel-1 (Up 19 minutes)
+      Image: otel/opentelemetry-collector-contrib
+    ▾ Ports (3)
+        4317 → 4317/tcp
+        4318 → 4318/tcp
+        55679/tcp (not published)
+    ▸ Networks (1)
+    ▸ Volumes (2)
+    ▸ Env (3)
+  ▸ 󰅙 docker-env-pgsql-1 (Exited (255) 3 hours ago)
+▾ Images (13)
+    󰗠 postgres:latest (650MB)
+    󰝦 nginx:alpine (103MB)
+▸ Volumes
+▸ Networks
+```
+
+- `:Docker` toggles a side panel with collapsible headers, and it survives `:bd`, `:q` and friends
+- Opening the panel loads all four lists in the background (≈0.2s, never blocks Neovim), so headers show their counts right away; reopening within `reuse_seconds` reuses them, and `load_on_open = false` loads on expand instead
+- Containers show a state icon (󰗠 running, 󰅙 exited) and their status in grey
+- Images show whether a container uses them (󰗠 in use, 󰝦 unused) and their size in grey
+- Every icon is configurable (`icons` in `setup()`)
+- Containers expand into their **Image**, **Ports**, **Networks**, **Volumes** and **Env** (from `docker inspect`)
+- Results are cached; `R` refreshes the section or container under the cursor
+- Errors (daemon down, permission denied, …) show inline under the header
+- `?` shows the keymaps
 
 ## Requirements
 
@@ -51,6 +76,20 @@ require("docker").setup({
         interval = 80,
     },
     sections = { "containers", "images", "volumes", "networks" },
+    load_on_open = true, -- load all sections when the panel opens (false: on first expand)
+    reuse_seconds = 10, -- reopen within 10s reuses results (0 = always reload)
+    icons = { -- "" hides an icon; defaults need a Nerd Font
+        docker = "󰡨",
+        help = "󰘥",
+        collapsed = "▸",
+        expanded = "▾",
+        state = {
+            running = "󰗠", -- running container, image in use
+            exited = "󰅙", -- exited/dead container
+            paused = "󰏦", -- paused/restarting container
+            other = "󰝦", -- created/other container, unused image
+        },
+    },
 })
 ```
 
@@ -64,7 +103,7 @@ Lists (`sections`, `spinner.frames`) replace the defaults instead of merging, e.
 | --- | --- |
 | `:Docker` | Toggle the panel |
 | `<CR>` / `o` | Expand or collapse the node |
-| `R` | Refresh the node's section or container |
+| `R` | Refresh the container (on its lines) or the section under the cursor |
 | `?` | Show keymaps in a float (`q` / `<Esc>` / `?` closes) |
 | `q` | Close the panel |
 

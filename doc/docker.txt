@@ -18,14 +18,21 @@ CONTENTS                                          *docker.nvim* *docker-contents
 1. INTRODUCTION                                          *docker-introduction*
 
 docker.nvim opens a side panel with four collapsible headers: Containers,
-Images, Volumes and Networks. Expanding a header runs the matching `docker`
-command in the background, shows a spinner while it runs, then lists the
-results. Containers can be expanded further to show their ports, networks,
-volumes and environment variables.
+Images, Volumes and Networks. When the panel opens, the four `docker ... ls`
+commands run in the background, with a spinner on each header, so every
+header shows its count (`▸ Images (13)`) without being expanded. Containers
+can be expanded further to show their image, ports, networks, volumes and
+environment variables.
 
-Results are cached: collapsing and expanding a header, or closing and
-reopening the panel, shows the cached list without running docker again.
-Press `R` to refresh. If docker fails (daemon not running, permission
+Loading never blocks Neovim: each command is a separate background process
+(about 0.2s for all four on a typical machine). Reopening the panel within
+`reuse_seconds` (default 10) reuses the last results without running docker.
+On a slow machine, set `load_on_open = false` to load a section only when
+its header is first expanded. If the `docker` executable is missing, no
+process is started and the headers show `(error)`.
+
+Results are cached: collapsing and expanding a header shows the cached list
+without running docker again. Press `R` to refresh. If docker fails (daemon not running, permission
 denied, ...), the error is shown under the header; fix it and press `R`.
 
 ==============================================================================
@@ -89,7 +96,27 @@ docker.setup({opts})
         },
         -- sections shown, in this order
         sections = { "containers", "images", "volumes", "networks" },
+        load_on_open = true,    -- load all sections when the panel opens;
+                                -- false: load a section on first expand
+        reuse_seconds = 10,     -- reopen within 10s: reuse, no docker calls
+                                -- (0 = reload on every open)
+        icons = {              -- "" hides an icon
+            docker = "󰡨",      -- title (nf-md-docker)
+            help = "󰘥",        -- help hint (nf-md-help)
+            collapsed = "▸",
+            expanded = "▾",
+            state = {
+                running = "󰗠",   -- running container, image in use
+                exited = "󰅙",    -- exited/dead container
+                paused = "󰏦",    -- paused/restarting container
+                other = "󰝦",     -- created/other container, unused image
+            },
+        },
     })
+<
+    The default icons need a Nerd Font. Override any of them; the rest keep
+    their defaults: >lua
+    require("docker").setup({ icons = { collapsed = "+", expanded = "-" } })
 <
     Options are deep-merged over the defaults, except lists (`sections`,
     `spinner.frames`), which replace the default list as a whole: >lua
@@ -102,8 +129,9 @@ docker.setup({opts})
     Validation: `width` must be a positive integer or a string "N%" with
     0 < N <= 100, `spinner.interval` a positive integer, `position` must
     be "right" or "left", `spinner.frames` a non-empty list
-    of strings, and `sections` a non-empty list of known ids with no
-    duplicates. Unknown keys (typos) are reported too. Every problem is
+    of strings, `sections` a non-empty list of known ids with no
+    duplicates, `load_on_open` a boolean, `reuse_seconds` a non-negative
+    integer, and every icon a string. Unknown keys (typos) are reported too. Every problem is
     listed in one warning, and the invalid options fall back to their
     defaults, so the panel still works.
 
@@ -113,9 +141,12 @@ docker.setup({opts})
 Buffer-local mappings in the panel:
 
   <CR>, o       Expand or collapse the node under the cursor
-  R             Refresh the section under the cursor (on its header or any
-                of its lines); expands it if collapsed. The old list stays
-                until the new one arrives
+  R             Refresh what is under the cursor; expands it if collapsed.
+                The old lines stay until the new ones arrive.
+                - On a container or any of its detail lines: re-inspect
+                  just that container
+                - Anywhere else in a section: reload the whole section.
+                  Reloading Containers also re-inspects expanded containers
   ?             Show the keymaps in a float over the panel; `q`, `<Esc>`
                 or `?` closes it (so does moving to another window)
   q             Close the panel
@@ -127,17 +158,35 @@ Containers      `docker ps -a`. Each line shows a state icon, the name and
                 the status in grey: >
                     󰗠 web (Up 8 minutes)
                     󰅙 db (Exited (0) 2 hours ago)
-<                State icons: 󰗠 running, 󰅙 exited/dead,
+<                State icons (`icons.state`): 󰗠 running, 󰅙 exited/dead,
                 󰏦 paused/restarting, 󰝦 created/other.
-                Each container expands into:
-                  Ports       host → container port bindings
-                  Networks    attached networks and IP addresses
-                  Volumes     mounts (source → destination, type, mode)
-                  Env         environment variables
-                Details are loaded with `docker inspect` on first expand.
-Images          `docker images`
-Volumes         `docker volume ls`
-Networks        `docker network ls`
+                Each container expands (`<CR>`/`o`) into its image
+                (`Image: postgres`, the name it was created from) and four
+                groups, each with its entry count and collapsible on its own:
+                  Ports       `8080 → 80/tcp` (published on all host IPs),
+                              `127.0.0.1:5432 → 5432/tcp` (one host IP),
+                              `9000/tcp (not published)` (exposed only)
+                  Networks    `bridge  172.17.0.2`; the name only when the
+                              container is stopped
+                  Volumes     `source → destination (type, rw|ro)`; named
+                              volumes show their name, not their path
+                  Env         `KEY=value`, as set in the container
+                Details are loaded with `docker inspect` on first expand,
+                with the spinner on the container line, and cached. An
+                empty group shows `(none)`.
+Images          `docker images`. Each line shows whether the image is in
+                use, its name and its size in grey: >
+                    󰗠 postgres:latest (650MB)
+                    󰝦 nginx:alpine (103MB)
+<                󰗠 (`icons.state.running`) = at least one container,
+                running or stopped, was created from it; 󰝦
+                (`icons.state.other`) = unused.
+Volumes         `docker volume ls`. Each line shows the name and the driver
+                in grey: `pgdata (local)`
+Networks        `docker network ls`. Each line shows the name and the driver
+                in grey: `bridge (bridge)`
+
+Headers show how many entries were loaded, in grey: `▾ Containers (5)`.
 
 ==============================================================================
 8. LUA API                                                        *docker-api*
@@ -155,28 +204,36 @@ docker.toggle()                                              *docker.toggle()*
 9. HEALTH                                                      *docker-health*
 
 Run `:checkhealth docker` to check the Neovim version, nui.nvim, the `docker`
-executable and whether the daemon is reachable.
+executable and whether the daemon is reachable. A "configuration" section
+shows the active options and any problems from your last `setup()` call.
 
 ==============================================================================
 10. HIGHLIGHTS                                             *docker-highlights*
 
-Default links, set with `default = true`, so your colorscheme or config can
-override them:
+Defaults are set with `default = true`, so your colorscheme or config can
+override them. Text groups link to a standard group. Icon groups copy only
+the colour of their source group (no italic, bold or underline), so a
+colourscheme with an italic |hl-Comment| does not slant the icons. They are
+refreshed on |:colorscheme|.
 
   DockerSection     Section header text        links to |hl-Title|
-  DockerIcon        ▸ / ▾ expand indicator     links to |hl-Special|
+  DockerIcon        ▸ / ▾ expand indicator     colour of |hl-Special|
   DockerTitle       "Docker" title (line 1)    links to |hl-Title|
-  DockerTitleIcon   Docker icon in the title   links to |hl-Special|
+  DockerTitleIcon   Docker icon in the title   colour of |hl-Special|
   DockerHelpHint    "Help <?>" hint            links to |hl-Comment|
   DockerHelpKey     Keys in the `?` float      links to |hl-Special|
   DockerSpinner     Loading spinner            links to |hl-DiagnosticInfo|
   DockerEmpty       "(none)" placeholder       links to |hl-Comment|
   DockerError       Error shown in a section   links to |hl-DiagnosticError|
-  DockerRunning     Running container icon     links to |hl-DiagnosticOk|
-  DockerExited      Exited/dead container icon links to |hl-DiagnosticError|
-  DockerPaused      Paused/restarting icon     links to |hl-DiagnosticWarn|
-  DockerCreated     Created/other state icon   links to |hl-Comment|
+  DockerRunning     Running container icon,    colour of |hl-DiagnosticOk|
+                    image in use
+  DockerExited      Exited/dead container icon colour of |hl-DiagnosticError|
+  DockerPaused      Paused/restarting icon     colour of |hl-DiagnosticWarn|
+  DockerCreated     Created/other state icon,  colour of |hl-Comment|
+                    unused image
   DockerDetail      Grey (status) after a name links to |hl-Comment|
+                    and counts like (5)
+  DockerGroup       Ports/Networks/Volumes/Env links to |hl-Label|
 
 Example: >lua
     vim.api.nvim_set_hl(0, "DockerSection", { fg = "#2496ed", bold = true })
