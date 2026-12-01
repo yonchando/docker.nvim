@@ -113,3 +113,15 @@ Lists (`sections`, `spinner.frames`) replace the defaults instead of merging, e.
 | `q` | Close the panel |
 
 See `:help docker` and `:checkhealth docker`.
+
+## Development
+
+Headless tests live in `tests/` (plain Lua scripts, no test framework needed):
+
+```sh
+tests/run.sh                 # all tests; docker ones are skipped without a running daemon
+tests/run.sh config spinner  # selected tests (tests/test_<name>.lua)
+tests/run.sh --actions       # also exercise start/stop/rm on a throwaway `docker-nvim-test` container
+```
+
+`nui.nvim` is found automatically (lazy.nvim / `vim.pack` paths), or set `NUI=/path/to/nui.nvim`.

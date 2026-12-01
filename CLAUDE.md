@@ -101,10 +101,20 @@ doc/docker.txt           :help docker
 
 ## Verify
 ```sh
+# headless test suite (finds nui.nvim via $NUI or lazy/vim.pack paths;
+# docker tests are skipped when no daemon is reachable)
+tests/run.sh
+tests/run.sh config spinner     # only some tests (tests/test_<name>.lua)
+tests/run.sh --actions          # also start/stop/rm a throwaway `docker-nvim-test` container
 # loads without errors
 nvim --headless -u NONE --cmd "set rtp+=." -c "lua require('docker')" -c "qa"
 # help tags build (no duplicate tags)
 nvim --headless -u NONE -c "helptags doc" -c "qa"
 ```
 Interactive: add the repo to rtp along with nui.nvim, then `:Docker`, `:help docker`, `:checkhealth docker`.
+Tests: `tests/test_*.lua` are plain Lua scripts run with `nvim --headless -u NONE` (repo + nui on rtp, `README.md` open). Each prints `PASS`/`FAIL` lines and a final `ALL PASS` / `N FAILED`. When you change behaviour, update or add a test file and run `tests/run.sh`.
+- Tests that check the expand path pin `load_on_open = false` on their first line.
+- Tests needing real docker are read-only, except `test_actions_docker.lua`. It only acts on the throwaway container that `run.sh --actions` creates from `nginx:alpine` and always removes. **Never run actions against the user's containers.**
+- Tests must not assume a particular container is running; work out the expected icon or state from `docker inspect`.
+
 Toggle checks (step 3+): `:Docker`×3 toggles; `:Docker` → `:bd` in the panel → `:Docker` reopens one panel; the same with `:q` and `:bw`.
