@@ -12,6 +12,7 @@ CONTENTS                                          *docker.nvim* *docker-contents
   7. Sections ............................... |docker-sections|
   8. Lua API ................................ |docker-api|
   9. Health ................................. |docker-health|
+  10. Highlights ............................ |docker-highlights|
 
 ==============================================================================
 1. INTRODUCTION                                          *docker-introduction*
@@ -28,6 +29,7 @@ volumes and environment variables.
 - Neovim >= 0.10 (>= 0.12 to install with |vim.pack|)
 - nui.nvim: https://github.com/MunifTanjim/nui.nvim
 - The `docker` CLI on $PATH, with access to a running daemon
+- A Nerd Font (https://www.nerdfonts.com) for the title and help icons
 
 ==============================================================================
 3. INSTALLATION                                          *docker-installation*
@@ -107,6 +109,8 @@ Buffer-local mappings in the panel:
 
   <CR>, o       Expand or collapse the node under the cursor
   R             Refresh the section or container under the cursor
+  ?             Show the keymaps in a float over the panel; `q`, `<Esc>`
+                or `?` closes it (so does moving to another window)
   q             Close the panel
 
 ==============================================================================
@@ -139,5 +143,22 @@ docker.toggle()                                              *docker.toggle()*
 
 Run `:checkhealth docker` to check the Neovim version, nui.nvim, the `docker`
 executable and whether the daemon is reachable.
+
+==============================================================================
+10. HIGHLIGHTS                                             *docker-highlights*
+
+Default links, set with `default = true`, so your colorscheme or config can
+override them:
+
+  DockerSection     Section header text        links to |hl-Title|
+  DockerIcon        ▸ / ▾ expand indicator     links to |hl-Special|
+  DockerTitle       "Docker" title (line 1)    links to |hl-Title|
+  DockerTitleIcon   Docker icon in the title   links to |hl-Special|
+  DockerHelpHint    "Help <?>" hint            links to |hl-Comment|
+  DockerHelpKey     Keys in the `?` float      links to |hl-Special|
+
+Example: >lua
+    vim.api.nvim_set_hl(0, "DockerSection", { fg = "#2496ed", bold = true })
+<
 
  vim:tw=78:ts=8:ft=help:norl:

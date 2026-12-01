@@ -9,6 +9,18 @@ local M = {}
 
 local AUGROUP = "DockerPanel"
 
+---Panel buffer options. Also passed to NuiTree, which would otherwise apply its
+---own defaults (bufhidden=hide) and break the wipe-on-close cleanup.
+local BUF_OPTIONS = {
+    buftype = "nofile",
+    bufhidden = "wipe",
+    buflisted = false,
+    swapfile = false,
+    modifiable = false,
+    readonly = true,
+    filetype = "docker-panel",
+}
+
 local state = {
     ---@type NuiSplit|nil
     split = nil,
@@ -48,7 +60,9 @@ end
 ---@return NuiSplit|nil split The split that was attached, if any
 local function detach()
     vim.api.nvim_create_augroup(AUGROUP, { clear = true })
+    require("docker.ui.help").close()
     require("docker.ui.spinner").stop_all()
+    require("docker.ui.tree").reset()
     state.gen = state.gen + 1
     local split = state.split
     state.split = nil
@@ -91,14 +105,60 @@ local function attach(split)
             on_external_close(bufnr)
         end,
     })
+    -- Re-render on resize so the title's right-aligned help hint follows the width.
+    local winid = split.winid
+    vim.api.nvim_create_autocmd("WinResized", {
+        group = group,
+        callback = function()
+            if vim.tbl_contains(vim.v.event.windows or {}, winid) then
+                require("docker.ui.tree").render()
+            end
+        end,
+    })
+end
+
+---@class docker.Keymap
+---@field keys string[] Normal-mode keys
+---@field desc string Shown in the `?` help float
+---@field fn fun()
+
+---Panel keymaps: the single source for both the mappings and the `?` help float.
+---@type docker.Keymap[]
+local KEYMAPS = {
+    {
+        keys = { "<CR>", "o" },
+        desc = "Expand / collapse",
+        fn = function()
+            require("docker.ui.tree").toggle_node()
+        end,
+    },
+    {
+        keys = { "?" },
+        desc = "Show this help",
+        fn = function()
+            require("docker.ui.help").toggle()
+        end,
+    },
+    {
+        keys = { "q" },
+        desc = "Close panel",
+        fn = function()
+            M.close()
+        end,
+    },
+}
+
+---@return docker.Keymap[]
+function M.keymaps()
+    return KEYMAPS
 end
 
 ---@param split NuiSplit
 local function set_keymaps(split)
     local opts = { noremap = true, nowait = true }
-    split:map("n", "q", function()
-        M.close()
-    end, opts)
+    for _, km in ipairs(KEYMAPS) do
+        split:map("n", km.keys, km.fn, opts)
+    end
 end
 
 ---Mount a fresh split. No-op if the panel is already open.
@@ -120,15 +180,7 @@ function M.open()
         position = opts.position,
         size = opts.width,
         enter = true,
-        buf_options = {
-            buftype = "nofile",
-            bufhidden = "wipe",
-            buflisted = false,
-            swapfile = false,
-            modifiable = false,
-            readonly = true,
-            filetype = "docker-panel",
-        },
+        buf_options = BUF_OPTIONS,
         win_options = {
             number = false,
             relativenumber = false,
@@ -146,6 +198,10 @@ function M.open()
     split:mount()
     attach(split)
     set_keymaps(split)
+    require("docker.ui.tree").create(split.bufnr, BUF_OPTIONS)
+    -- Start on the first section (line 1 is the title, line 2 is blank).
+    local last = vim.api.nvim_buf_line_count(split.bufnr)
+    vim.api.nvim_win_set_cursor(split.winid, { math.min(3, last), 0 })
 end
 
 ---Close the panel. No-op if it is already closed.

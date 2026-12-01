@@ -13,6 +13,7 @@ A Neovim side panel for browsing Docker **containers**, **images**, **volumes** 
 - Neovim ≥ 0.10 (≥ 0.12 for `vim.pack`)
 - [nui.nvim](https://github.com/MunifTanjim/nui.nvim)
 - `docker` CLI on `$PATH`
+- A [Nerd Font](https://www.nerdfonts.com) for the title and help icons
 
 ## Installation
 
@@ -64,6 +65,7 @@ Lists (`sections`, `spinner.frames`) replace the defaults instead of merging, e.
 | `:Docker` | Toggle the panel |
 | `<CR>` / `o` | Expand or collapse the node |
 | `R` | Refresh the node's section or container |
+| `?` | Show keymaps in a float (`q` / `<Esc>` / `?` closes) |
 | `q` | Close the panel |
 
 See `:help docker` and `:checkhealth docker`.

@@ -21,6 +21,7 @@ lua/docker/health.lua    :checkhealth docker
 lua/docker/ui/panel.lua  nui.split lifecycle, robust toggle
 lua/docker/ui/tree.lua   nui.tree: headers → items → detail groups
 lua/docker/ui/spinner.lua vim.uv timer frame animator
+lua/docker/ui/help.lua   `?` keymap help float (nui.popup over the panel)
 doc/docker.txt           :help docker
 ```
 
@@ -49,13 +50,22 @@ doc/docker.txt           :help docker
   - Env ← `Config.Env[]`
 
   Groups show counts, and empty groups show `(none)`. Cached per container id; `R` clears it.
-- **Mappings (panel buffer):** `<CR>`/`o` toggle, `R` refresh, `q` close.
+- **Tree** (`ui/tree.lua`): one `NuiTree` per open panel (`state.tree`, dropped by `tree.reset()` from panel `detach()`). Expand state lives in `state.expanded[node.id]`, so it survives close/reopen and `:bd`.
+  - Node ids: `section:<id>`. Header nodes get an empty children table `{}`, because nui's `node:expand()` is a no-op when children is nil.
+  - `node.expandable` drives the ▸/▾ icon (custom `prepare_node`), independent of whether children exist yet.
+  - Always pass the panel's `BUF_OPTIONS` into `NuiTree`; otherwise it sets `bufhidden=hide` and breaks the wipe-on-close cleanup.
+  - `on_expand(node)` is the hook for loading (step 7).
+  - Title node: id `title`, kind `title`, the first root node. Its `prepare_node` returns **2 lines** (`  Docker` … right-aligned `󰘥 Help <?>`, then a blank line), and it is not expandable. Padding uses the panel's window width. The panel's `WinResized` autocmd calls `tree.render()` (a full re-render re-prepares the title). The cursor starts on line 3 (the first section).
+  - Highlights (all `default = true`): `DockerSection`/`DockerTitle` → Title; `DockerIcon`/`DockerTitleIcon`/`DockerHelpKey` → Special; `DockerHelpHint` → Comment.
+- **Keymaps:** `KEYMAPS` in `ui/panel.lua` (`{ keys, desc, fn }`) is the only place to add panel mappings. `set_keymaps` maps them, and `panel.keymaps()` feeds the `?` float, so the help is always in sync.
+- **Help float** (`ui/help.lua`): a `nui.popup` anchored to the panel window (`relative = { type = "win" }`, centred), with a rounded border titled " Keymaps ". nui draws the border as a separate float, so the content window is relative to the border window. `q`/`<Esc>`/`?` close it and return focus to the panel. `BufLeave`/`WinLeave` close it without stealing focus. Panel `detach()` calls `help.close()`, and it does nothing when the panel is narrower than 20 columns.
+- **Mappings (panel buffer):** `<CR>`/`o` toggle, `?` help, `R` refresh (step 7), `q` close.
 
 ## Build steps
 - [x] 1. **Structure:** module skeletons, `:Docker` command, config defaults, health check, vimdoc, README
 - [x] 2. **Config + setup:** `vim.tbl_deep_extend` merge + validation (lists replace instead of merging; invalid → warn once + default)
 - [x] 3. **Panel:** nui Split open/close/toggle, `q`, buffer options, robust toggle after `:bd`/`:bw`/`:q`
-- [ ] 4. **Tree with headers:** 4 collapsed headers (`▸`/`▾`), `<CR>`/`o` toggles
+- [x] 4. **Tree with headers:** 4 collapsed headers (`▸`/`▾`), `<CR>`/`o` toggles
 - [ ] 5. **Spinner:** animate the loading node; clean up on close
 - [ ] 6. **CLI runner:** `vim.system` + `vim.schedule`, JSON lines, errors as an error child node
 - [ ] 7. **Wire up:** expand → spinner → run → children → render; cache on collapse; `R` refresh
