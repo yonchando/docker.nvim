@@ -25,8 +25,9 @@ doc/docker.txt           :help docker
 ```
 
 ## Design
-- **Panel:** `nui.split`, `relative = "editor"`, position/width from config (default right, 40).
+- **Panel:** `nui.split`, `relative = "editor"`, position/width from config (default right, 40; `"N%"` = percentage of editor, resolved by nui at open).
 - **Robust toggle:** never store "open" as a boolean. `is_open()` = split exists and its `winid` and `bufnr` are valid. `open()` always creates a **fresh** NuiSplit. Buffer: `bufhidden=wipe`, `buflisted=false`, `filetype=docker-panel`. Autocmd group `DockerPanel` (cleared on each open): buffer-local `BufWipeout`/`BufDelete`/`BufUnload` and `WinClosed` (pattern = winid) → `reset()`. `reset()` is idempotent: it stops spinners, ignores or cancels in-flight jobs (generation counter), `pcall(unmount)`, and sets `split = nil`. `:bd`/`:bw`/`:q`/`<C-w>c` on the panel must never break the next `:Docker`.
+- **Config:** `config.setup(opts)` deep-merges over the defaults, but list options (`list_paths`: `sections`, `spinner.frames`) are replaced whole, because `tbl_deep_extend` would merge them index by index. Each option has a rule in `rules`; failures and unknown keys are collected, reported in one `vim.notify` WARN, and reset to the default. The function returns the error list. It uses hand-written checks instead of `vim.validate` because that API changed between 0.10 and 0.11+. A new option needs: a default, a rule, and docs.
 - **State:** section data, inspect cache and expand state live in a module-level table outside the split, so reopening re-renders instantly.
 - **Async:** `vim.system({ "docker", ... }, { text = true }, cb)`; wrap the callback in `vim.schedule` before any UI work. Output uses `--format '{{json .}}'` → `vim.json.decode` per line.
 - **Spinner:** `vim.uv` timer (default 80ms), frames `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`, shown on the loading node's line.
@@ -48,7 +49,7 @@ doc/docker.txt           :help docker
 
 ## Build steps
 - [x] 1. **Structure:** module skeletons, `:Docker` command, config defaults, health check, vimdoc, README
-- [ ] 2. **Config + setup:** `vim.tbl_deep_extend` merge + validation
+- [x] 2. **Config + setup:** `vim.tbl_deep_extend` merge + validation (lists replace instead of merging; invalid → warn once + default)
 - [ ] 3. **Panel:** nui Split open/close/toggle, `q`, buffer options, robust toggle after `:bd`/`:bw`/`:q`
 - [ ] 4. **Tree with headers:** 4 collapsed headers (`▸`/`▾`), `<CR>`/`o` toggles
 - [ ] 5. **Spinner:** animate the loading node; clean up on close

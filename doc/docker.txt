@@ -35,13 +35,13 @@ volumes and environment variables.
 With the built-in |vim.pack| (Neovim >= 0.12): >lua
     vim.pack.add({
         "https://github.com/MunifTanjim/nui.nvim",
-        "https://github.com/<owner>/docker.nvim",
+        "https://github.com/yonchando/docker.nvim",
     })
     require("docker").setup({})
 <
 With lazy.nvim: >lua
     {
-        "<owner>/docker.nvim",
+        "yonchando/docker.nvim",
         dependencies = { "MunifTanjim/nui.nvim" },
         cmd = "Docker",
         opts = {},
@@ -64,7 +64,7 @@ Calling `setup()` is optional; the defaults are used without it.
 docker.setup({opts})
     Default options: >lua
     require("docker").setup({
-        width = 40,             -- panel width in columns
+        width = 40,             -- columns, or a percentage of the editor: "33%"
         position = "right",     -- "right" | "left"
         spinner = {
             frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" },
@@ -74,6 +74,22 @@ docker.setup({opts})
         sections = { "containers", "images", "volumes", "networks" },
     })
 <
+    Options are deep-merged over the defaults, except lists (`sections`,
+    `spinner.frames`), which replace the default list as a whole: >lua
+    require("docker").setup({ sections = { "containers", "images" } })
+<
+    `width` is a number of columns, or a percentage of the editor width as
+    a string, resolved when the panel opens: >lua
+    require("docker").setup({ width = "33%" })
+<
+    Validation: `width` must be a positive integer or a string "N%" with
+    0 < N <= 100, `spinner.interval` a positive integer, `position` must
+    be "right" or "left", `spinner.frames` a non-empty list
+    of strings, and `sections` a non-empty list of known ids with no
+    duplicates. Unknown keys (typos) are reported too. Every problem is
+    listed in one warning, and the invalid options fall back to their
+    defaults, so the panel still works.
+
 ==============================================================================
 6. MAPPINGS                                                  *docker-mappings*
 

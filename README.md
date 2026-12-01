@@ -43,7 +43,7 @@ require("docker").setup({})
 
 ```lua
 require("docker").setup({
-    width = 40,
+    width = 40, -- columns, or a percentage of the editor: "33%"
     position = "right", -- "right" | "left"
     spinner = {
         frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" },
@@ -52,6 +52,10 @@ require("docker").setup({
     sections = { "containers", "images", "volumes", "networks" },
 })
 ```
+
+`width` takes a column count or a percentage string such as `"33%"` (0 < N ≤ 100), resolved against the editor width when the panel opens.
+
+Lists (`sections`, `spinner.frames`) replace the defaults instead of merging, e.g. `sections = { "containers" }` shows only containers. Invalid options and unknown keys are reported in one warning and fall back to their defaults.
 
 ## Usage
 
