@@ -31,6 +31,7 @@ A Neovim side panel for browsing Docker **containers**, **images**, **volumes** 
 - Containers expand into their **Image**, **Ports**, **Networks**, **Volumes** and **Env** (from `docker inspect`)
 - Results are cached; `R` refreshes the section or container under the cursor
 - Errors (daemon down, permission denied, …) show inline under the header
+- Start, stop, restart and remove containers, and follow their logs in a split
 - `?` shows the keymaps
 
 ## Requirements
@@ -78,6 +79,7 @@ require("docker").setup({
     sections = { "containers", "images", "volumes", "networks" },
     load_on_open = true, -- load all sections when the panel opens (false: on first expand)
     reuse_seconds = 10, -- reopen within 10s reuses results (0 = always reload)
+    logs = { height = 15, tail = 200 }, -- logs split height, history lines before following
     icons = { -- "" hides an icon; defaults need a Nerd Font
         docker = "󰡨",
         help = "󰘥",
@@ -105,6 +107,9 @@ Lists (`sections`, `spinner.frames`) replace the defaults instead of merging, e.
 | `<CR>` / `o` | Expand or collapse the node |
 | `R` | Refresh the container (on its lines) or the section under the cursor |
 | `?` | Show keymaps in a float (`q` / `<Esc>` / `?` closes) |
+| `s` / `x` / `r` | Start / stop / restart the container under the cursor |
+| `d` | Remove the container (asks first; running ones are force-removed) |
+| `l` | Follow the container's logs in a split (`q` closes it) |
 | `q` | Close the panel |
 
 See `:help docker` and `:checkhealth docker`.

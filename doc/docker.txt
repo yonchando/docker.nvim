@@ -13,6 +13,7 @@ CONTENTS                                          *docker.nvim* *docker-contents
   8. Lua API ................................ |docker-api|
   9. Health ................................. |docker-health|
   10. Highlights ............................ |docker-highlights|
+  11. Container actions ..................... |docker-actions|
 
 ==============================================================================
 1. INTRODUCTION                                          *docker-introduction*
@@ -100,6 +101,10 @@ docker.setup({opts})
                                 -- false: load a section on first expand
         reuse_seconds = 10,     -- reopen within 10s: reuse, no docker calls
                                 -- (0 = reload on every open)
+        logs = {                -- container logs split (`l`)
+            height = 15,        -- lines
+            tail = 200,         -- history lines before following (0 = new only)
+        },
         icons = {              -- "" hides an icon
             docker = "󰡨",      -- title (nf-md-docker)
             help = "󰘥",        -- help hint (nf-md-help)
@@ -131,9 +136,10 @@ docker.setup({opts})
     be "right" or "left", `spinner.frames` a non-empty list
     of strings, `sections` a non-empty list of known ids with no
     duplicates, `load_on_open` a boolean, `reuse_seconds` a non-negative
-    integer, and every icon a string. Unknown keys (typos) are reported too. Every problem is
-    listed in one warning, and the invalid options fall back to their
-    defaults, so the panel still works.
+    integer, `logs.height` a positive integer, `logs.tail` a non-negative
+    integer, and every icon a string. Unknown keys (typos) are reported
+    too. Every problem is listed in one warning, and the invalid options
+    fall back to their defaults, so the panel still works.
 
 ==============================================================================
 6. MAPPINGS                                                  *docker-mappings*
@@ -149,6 +155,11 @@ Buffer-local mappings in the panel:
                   Reloading Containers also re-inspects expanded containers
   ?             Show the keymaps in a float over the panel; `q`, `<Esc>`
                 or `?` closes it (so does moving to another window)
+  s             Start the container under the cursor  |docker-actions|
+  x             Stop it
+  r             Restart it
+  d             Remove it (asks first)
+  l             Follow its logs in a split below the editor
   q             Close the panel
 
 ==============================================================================
@@ -238,5 +249,28 @@ refreshed on |:colorscheme|.
 Example: >lua
     vim.api.nvim_set_hl(0, "DockerSection", { fg = "#2496ed", bold = true })
 <
+
+==============================================================================
+11. CONTAINER ACTIONS                                         *docker-actions*
+
+These keys act on the container under the cursor: its own line or any line
+under it (Image, Ports, Env, ...). Elsewhere they warn and do nothing.
+
+  s   `docker start`      x   `docker stop`      r   `docker restart`
+
+While an action runs, the container line shows a spinner and further
+actions on that container are ignored. A message reports success or the
+error, then the Containers list refreshes (with any expanded details).
+
+  d   Remove. Asks for confirmation first. A stopped container is removed
+      with `docker rm`. A running one gets a different prompt ("is running.
+      Stop and remove it?") and is removed with `docker rm -f`. Images are
+      refreshed too, because the image may now be unused.
+
+  l   Logs. Opens a split below your editor window (not the panel) running
+      `docker logs -f --tail {logs.tail}` in a terminal, so new lines stream
+      in. `q` in that split closes it and stops following. Pressing `l`
+      again for the same container jumps to its open split. The buffer is
+      named `docker-logs://<name>` with 'filetype' `docker-logs`.
 
  vim:tw=78:ts=8:ft=help:norl:

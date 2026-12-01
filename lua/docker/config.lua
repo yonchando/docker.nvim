@@ -19,12 +19,17 @@ local M = {}
 ---@field expanded? string Expanded node (default ▾)
 ---@field state? docker.StateIconsConfig
 
+---@class docker.LogsConfig
+---@field height? integer Logs split height in lines (default 15)
+---@field tail? integer Lines of history before following (default 200; 0 = only new lines)
+
 ---@class docker.Config
 ---@field width? integer|string Panel width: columns, or a percentage of the editor ("33%")
 ---@field position? "right"|"left" Panel side
 ---@field spinner? docker.SpinnerConfig
 ---@field sections? string[] Section ids, in display order
 ---@field load_on_open? boolean Load every section when the panel opens (default true); false = load on expand only
+---@field logs? docker.LogsConfig Container logs split (`l` in the panel)
 ---@field reuse_seconds? integer On open, skip sections loaded less than this many seconds ago (0 = always reload)
 ---@field icons? docker.IconsConfig Icons; "" hides one. Defaults need a Nerd Font
 
@@ -42,6 +47,10 @@ M.defaults = {
     sections = { "containers", "images", "volumes", "networks" },
     load_on_open = true,
     reuse_seconds = 10,
+    logs = {
+        height = 15,
+        tail = 200,
+    },
     icons = {
         docker = "󰡨", -- nf-md-docker
         help = "󰘥", -- nf-md-help
@@ -146,6 +155,8 @@ local rules = {
         expected = "true or false",
     },
     { path = "reuse_seconds", check = is_nonneg_int, expected = "a non-negative integer (seconds)" },
+    { path = "logs.height", check = is_pos_int, expected = "a positive integer (lines)" },
+    { path = "logs.tail", check = is_nonneg_int, expected = "a non-negative integer (lines)" },
 }
 
 ---Every icon must be a string ("" hides it).

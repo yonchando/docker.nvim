@@ -22,6 +22,7 @@ lua/docker/ui/panel.lua  nui.split lifecycle, robust toggle
 lua/docker/ui/tree.lua   nui.tree: headers → items → detail groups
 lua/docker/ui/spinner.lua vim.uv timer frame animator
 lua/docker/ui/help.lua   `?` keymap help float (nui.popup over the panel)
+lua/docker/actions.lua   container actions: start/stop/restart/remove/logs
 doc/docker.txt           :help docker
 ```
 
@@ -73,9 +74,11 @@ doc/docker.txt           :help docker
   - Loading: `tree.set_loading(node_id, bool)` / `tree.is_loading(node_id)`. `state.loading[id] = { spinner, frame }`; `prepare_node` appends ` <frame>` (hl `DockerSpinner`) after the node text. Each frame does a full `tree:render()`, which is cheap for a few lines and keeps the cursor. `tree.reset()` stops every loading spinner. Async callbacks must check `panel.generation()` before calling `set_loading`.
   - Title node: id `title`, kind `title`, the first root node. Its `prepare_node` returns **2 lines** (`  Docker` … right-aligned `󰘥 Help <?>`, then a blank line), and it is not expandable. Padding uses the panel's window width. The panel's `WinResized` autocmd calls `tree.render()` (a full re-render re-prepares the title). The cursor starts on line 3 (the first section).
   - Highlights (`tree.set_highlights()`, all `default = true`): text groups **link** (`DockerSection`/`DockerTitle` → Title, `DockerHelpHint`/`DockerEmpty`/`DockerDetail` → Comment, `DockerSpinner` → DiagnosticInfo, `DockerError` → DiagnosticError, `DockerGroup` → Label, `DockerHelpKey` → Special). **Icon groups** (`DockerIcon`, `DockerTitleIcon`, `DockerRunning`, `DockerExited`, `DockerPaused`, `DockerCreated`) use `color_of(source)`, which copies only fg/ctermfg (links resolved), so glyphs never inherit italic/bold from a colourscheme (e.g. an italic Comment). It falls back to a link when the source has no fg. A `ColorScheme` autocmd (`DockerHighlights` group, registered once) re-applies them and re-renders.
+- **Actions** (`actions.lua`): the target is `tree.container_under_cursor()` → `{ id, name, state, node_id }` from the item line or any line under it (`container`/`owner`); elsewhere it warns. `run()` guards against a second action on the same container (`state.busy[id]`), puts a spinner on the container line, runs `cli.run({ verb, id }, …, { parse = "raw" })`, notifies success (INFO) or `result.err` (ERROR), then reloads `containers` (and `images` after rm) if the panel generation is unchanged. Remove asks via `vim.fn.confirm`; a running container gets a different prompt and `rm -f`.
+  - Logs: a split from a normal window (`belowright <logs.height>new`, or `topleft new` if only the panel is left). `:new` gives the empty buffer a terminal job needs, and resets `winfixbuf`/`winfixwidth` copied from the panel. Started with `jobstart(cmd, { term = true })` on 0.11+ and `termopen` on 0.10. The buffer is `docker-logs://<name>` (ft `docker-logs`, bufhidden wipe), and a buffer-local `q` stops the job and wipes it. `l` again focuses the existing split. `actions._logs_cmd(id)` builds the command (a test hook). **Real-docker tests must use a throwaway container**, never the user's.
 - **Keymaps:** `KEYMAPS` in `ui/panel.lua` (`{ keys, desc, fn }`) is the only place to add panel mappings. `set_keymaps` maps them, and `panel.keymaps()` feeds the `?` float, so the help is always in sync.
 - **Help float** (`ui/help.lua`): a `nui.popup` anchored to the panel window (`relative = { type = "win" }`, centred), with a rounded border titled " Keymaps ". nui draws the border as a separate float, so the content window is relative to the border window. `q`/`<Esc>`/`?` close it and return focus to the panel. `BufLeave`/`WinLeave` close it without stealing focus. Panel `detach()` calls `help.close()`, and it does nothing when the panel is narrower than 20 columns.
-- **Mappings (panel buffer):** `<CR>`/`o` toggle, `?` help, `R` refresh, `q` close.
+- **Mappings (panel buffer):** `<CR>`/`o` toggle, `R` refresh, `s`/`x`/`r` start/stop/restart, `d` remove, `l` logs, `?` help, `q` close.
 
 ## Build steps
 - [x] 1. **Structure:** module skeletons, `:Docker` command, config defaults, health check, vimdoc, README
@@ -87,7 +90,7 @@ doc/docker.txt           :help docker
 - [x] 7. **Wire up:** expand → spinner → run → children → render; errors as an error child node; cache on collapse; `R` refresh
 - [x] 8. **Container details:** inspect → Ports / Networks / Volumes / Env collapsible groups
 - [x] 9. **Polish:** load on open (`load_on_open`, `reuse_seconds`), shared spinner timer + coalesced renders; header + group counts, `:checkhealth` configuration section (`config.errors`), README features + preview (state icons + highlights were done early, in step 7)
-- [ ] 10. *(Optional)* actions: start/stop/rm/logs
+- [x] 10. **Actions:** `s` start, `x` stop, `r` restart, `d` remove (confirm; `rm -f` when running), `l` logs split (`docker logs -f`), `logs` config
 
 ## Conventions
 - Lua, **4-space indent**, 120 columns, double quotes (`.stylua.toml`).

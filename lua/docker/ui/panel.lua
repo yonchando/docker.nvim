@@ -140,6 +140,41 @@ local KEYMAPS = {
         end,
     },
     {
+        keys = { "s" },
+        desc = "Start container",
+        fn = function()
+            require("docker.actions").start()
+        end,
+    },
+    {
+        keys = { "x" },
+        desc = "Stop container",
+        fn = function()
+            require("docker.actions").stop()
+        end,
+    },
+    {
+        keys = { "r" },
+        desc = "Restart container",
+        fn = function()
+            require("docker.actions").restart()
+        end,
+    },
+    {
+        keys = { "d" },
+        desc = "Remove container",
+        fn = function()
+            require("docker.actions").remove()
+        end,
+    },
+    {
+        keys = { "l" },
+        desc = "Container logs",
+        fn = function()
+            require("docker.actions").logs()
+        end,
+    },
+    {
         keys = { "?" },
         desc = "Show this help",
         fn = function()

@@ -547,6 +547,30 @@ local function node_under_cursor()
     return node
 end
 
+---@class docker.ContainerTarget
+---@field id string Container ID
+---@field name string Container name
+---@field state? string Docker state ("running", "exited", ...)
+---@field node_id string The container item's node id (for its spinner)
+
+---The container under the cursor: its own line or any line under it (Image,
+---groups, detail lines, error). Nil elsewhere.
+---@return docker.ContainerTarget|nil
+function M.container_under_cursor()
+    local node = node_under_cursor()
+    if not node or not node.container or not state.tree then
+        return nil
+    end
+    local item = state.tree:get_node(node.owner or node.id) --[[@as docker.TreeNode|nil]]
+    local data = item and item.item or {}
+    return {
+        id = node.container,
+        name = data.Names or node.container,
+        state = data.State,
+        node_id = item and item.id or node.id,
+    }
+end
+
 ---Expand/collapse the node under the cursor. A section loads on its first expand;
 ---later expands reuse the cache (refresh with `R`).
 function M.toggle_node()
