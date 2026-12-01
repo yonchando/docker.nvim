@@ -17,12 +17,14 @@ M.timeout = 30000
 ---@class docker.CliOpts
 ---@field parse? docker.CliParse Default "lines"
 ---@field timeout? integer Milliseconds; default M.timeout
+---@field cmd? string[] Executable + leading args; default { "docker" } (e.g. { "docker-compose" })
 
 ---@class docker.CliResult
 ---@field ok boolean
 ---@field items table[] Decoded JSON objects (empty on error)
 ---@field err? string One-line, human-readable error when `ok` is false
 ---@field code? integer Exit code (nil when docker could not be started)
+---@field missing? boolean The executable is not on PATH
 ---@field stdout? string
 ---@field stderr? string
 
@@ -52,6 +54,18 @@ local function describe_failure(stderr, code)
         return string.format("docker exited with code %d", code)
     end
     return first
+end
+
+---Friendly message for a missing executable, with a hint for WSL (where docker
+---comes from Docker Desktop's WSL integration).
+---@param exe string
+---@return string
+function M.missing_message(exe)
+    local msg = exe .. " executable not found on PATH"
+    if vim.fn.has("wsl") == 1 then
+        msg = msg .. " (on WSL, enable WSL integration in Docker Desktop)"
+    end
+    return msg
 end
 
 ---@param stdout string
@@ -117,7 +131,7 @@ function M._to_result(res, parse, timeout_ms)
     return result
 end
 
----Run `docker <args>` without blocking. `cb` runs on the main loop (vim.schedule),
+---Run `docker <args>` (or `opts.cmd <args>`) without blocking. `cb` runs on the main loop (vim.schedule),
 ---so it may touch buffers and windows. It is called exactly once, unless the job
 ---is killed through the returned handle, in which case it is still called with
 ---an error result.
@@ -135,12 +149,11 @@ function M.run(args, cb, opts)
         end)
     end
 
-    if vim.fn.executable("docker") ~= 1 then
-        finish({ ok = false, items = {}, err = "docker executable not found on PATH" })
+    local cmd = vim.list_extend({}, opts.cmd or { "docker" })
+    if vim.fn.executable(cmd[1]) ~= 1 then
+        finish({ ok = false, items = {}, err = M.missing_message(cmd[1]), missing = true })
         return nil
     end
-
-    local cmd = { "docker" }
     vim.list_extend(cmd, args)
     local timeout = opts.timeout or M.timeout
     -- Own timeout timer: vim.system's `timeout` reports exit code 124 only when the

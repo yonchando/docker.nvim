@@ -7,13 +7,14 @@ local function check(name, ok, extra)
 end
 
 local cli = require("docker.cli")
+require("docker.compose.cmd").resolve = function() return { "docker", "compose" } end
 local calls = {}
 local ps_out = ""
 local up_result = { ok = true }
 cli.run = function(args, cb, opts)
     table.insert(calls, { args = args, opts = opts })
-    local file = args[3]
-    local verb = args[4]
+    local file = args[2]
+    local verb = args[3]
     local result
     if verb == "config" then
         local text = table.concat(vim.fn.readfile(file), "\n")
@@ -104,7 +105,7 @@ vim.cmd("edit " .. good); calls = {}
 vim.cmd("DockerCompose"); settle()
 local l = lines()
 check("valid file opens panel", panel.is_open())
-check("validated with config --services", vim.deep_equal(calls[1] and calls[1].args, { "compose", "-f", good, "config", "--services" }))
+check("validated with config --services", vim.deep_equal(calls[1] and calls[1].args, { "-f", good, "config", "--services" }) and vim.deep_equal(calls[1].opts.cmd, { "docker", "compose" }))
 check("title line", (l[1] or ""):find("Docker-Compose", 1, true) ~= nil, l[1])
 check("file line", (l[2] or ""):find("my-stack.yml", 1, true) ~= nil, l[2])
 check("services header with count", (l[4] or ""):find("Services (2)", 1, true) ~= nil, l[4])
@@ -151,12 +152,12 @@ vim.api.nvim_feedkeys("s", "x", false)
 check("s spinner + busy", tree.is_loading("services:db") and tree.is_busy("db"))
 vim.api.nvim_feedkeys("s", "x", false)
 check("second s while busy is ignored", #calls == 1 and last_note():find("already starting", 1, true) ~= nil)
-check("up args", vim.deep_equal(calls[1].args, { "compose", "-f", good, "up", "-d", "db" }))
+check("up args", vim.deep_equal(calls[1].args, { "-f", good, "up", "-d", "db" }))
 check("up raw + long timeout", calls[1].opts.parse == "raw" and calls[1].opts.timeout == tree.UP_TIMEOUT)
 ps_out = '{"Service":"web","State":"running","Status":"Up"}\n{"Service":"db","State":"running","Status":"Up 1 second"}\n'
 settle()
 check("up done: not busy, info", not tree.is_busy("db") and last_note():find("db is up", 1, true) ~= nil, last_note())
-check("status reloaded after up", vim.tbl_contains(vim.tbl_map(function(c) return c.args[4] end, calls), "ps") and table.concat(lines(), "\n"):find("db (Up 1 second)", 1, true) ~= nil)
+check("status reloaded after up", vim.tbl_contains(vim.tbl_map(function(c) return c.args[3] end, calls), "ps") and table.concat(lines(), "\n"):find("db (Up 1 second)", 1, true) ~= nil)
 up_result = { ok = false, err = "pull access denied" }
 vim.fn.search("web ("); vim.api.nvim_feedkeys("s", "x", false); settle()
 check("up failure notifies error", notes[#notes].level == vim.log.levels.ERROR and last_note():find("pull access denied", 1, true) ~= nil, last_note())
@@ -164,7 +165,7 @@ check("up failure notifies error", notes[#notes].level == vim.log.levels.ERROR a
 -- R refresh reloads services + status
 calls = {}
 vim.api.nvim_feedkeys("R", "x", false); settle()
-local verbs = vim.tbl_map(function(c) return c.args[4] end, calls)
+local verbs = vim.tbl_map(function(c) return c.args[3] end, calls)
 check("R reloads config + ps", vim.tbl_contains(verbs, "config") and vim.tbl_contains(verbs, "ps"))
 
 -- help float lists compose keymaps

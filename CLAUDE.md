@@ -7,7 +7,7 @@ The plugin is built **one step at a time, when the user asks**. Do only the requ
 ## Requirements
 - Neovim ≥ 0.10 (`vim.system`); vim.pack install needs ≥ 0.12
 - `MunifTanjim/nui.nvim` (`nui.split`, `nui.tree`, `nui.line`)
-- `docker` CLI
+- `docker` CLI (`docker compose` plugin or standalone `docker-compose` for compose)
 
 ## Layout
 ```
@@ -24,6 +24,7 @@ lua/docker/ui/spinner.lua vim.uv timer frame animator
 lua/docker/ui/help.lua   `?` keymap help float (nui.popup over the panel)
 lua/docker/actions.lua   container actions: start/stop/restart/remove/logs
 lua/docker/compose/init.lua   :DockerCompose: buffer check, validate, toggle/re-target
+lua/docker/compose/cmd.lua    compose command: `docker compose` or `docker-compose` (cached)
 lua/docker/compose/panel.lua  compose nui.split (same robust toggle), its KEYMAPS
 lua/docker/compose/tree.lua   title + Services header + service lines, `s` up
 doc/docker.txt           :help docker
@@ -31,6 +32,7 @@ doc/docker.txt           :help docker
 
 ## Design
 - **Panel:** `nui.split`, `relative = "editor"`, position/width from config (default right, 65; `"N%"` = percentage of editor, resolved by nui at open).
+- **No docker:** `require("docker").open()`/`toggle()` warn (`cli.missing_message("docker")`) and open nothing when `docker` is not executable; closing always works. `tests/run.sh` puts `tests/bin/docker` (fake, always "daemon down") on PATH when docker is missing so panel tests still run.
 - **Robust toggle** (`ui/panel.lua`): never store "open" as a boolean. `is_open()` = split exists, its `winid` and `bufnr` are valid, **and** the window still shows that buffer. `open()` always creates a **fresh** NuiSplit. Buffer: `buftype=nofile`, `bufhidden=wipe`, `buflisted=false`, `modifiable=false`, `filetype=docker-panel`. Window: `winfixbuf` (blocks `:e` in the panel), `winfixwidth`.
   - `detach()` is idempotent: it clears the `DockerPanel` augroup, calls `spinner.stop_all()`, bumps `state.gen` and sets `split = nil`.
   - `close()` (`:Docker`/`q`) calls `detach()` **first**, so our autocmds don't fire again, then `pcall(split:unmount())`.
@@ -41,6 +43,7 @@ doc/docker.txt           :help docker
 - **Async** (`cli.lua`): `cli.run(args, cb, { parse?, timeout? })` → `vim.SystemObj|nil`. `cb(result)` always runs once, on the main loop (`vim.schedule`). It never throws: every failure is `{ ok = false, err = <one line> }`.
   - `parse`: `"lines"` (default; `--format '{{json .}}'`, one object per line), `"json"` (whole stdout, e.g. `docker inspect` → array), `"raw"` (`result.stdout`). JSON `null` decodes to Lua `nil` (`luanil`), not `vim.NIL`.
   - Errors are made friendly: no `docker` on PATH, daemon down ("Docker daemon is not running", matching both the old "Cannot connect" message and the Docker 29+ "failed to connect to the docker API"), socket permission, otherwise the first stderr line with any `Error …:` prefix removed.
+  - `opts.cmd` (default `{ "docker" }`) = executable + leading args. Missing executable → `{ missing = true, err = cli.missing_message(exe) }` (adds a WSL/Docker Desktop hint on WSL).
   - Timeout (`cli.timeout`, 30s): our own `vim.uv` timer sends SIGTERM. Don't use `vim.system`'s `timeout`, because the docker client traps SIGTERM and exits **143**, so code 124 never appears. Exit 130/143 or a signal means "docker was stopped".
   - Callers still check `panel.generation()` in `cb` before touching the UI.
 - **Spinner** (`ui/spinner.lua`): `spinner.start(on_frame)` → `{ stop }`. **One shared `vim.uv` timer** drives all spinners: every active spinner gets the same frame on each tick (in sync). The timer starts with the first spinner, stops with the last, and a fresh animation starts at frame 1. Frames and interval come from `config.options.spinner` (default 80ms, `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`). The first frame is delivered synchronously, and ticks run through `vim.schedule_wrap`. `stop()` is idempotent. A spinner whose `on_frame` errors is stopped. `stop_all()` (panel `detach()`) and `count()` cover them all.
@@ -82,6 +85,7 @@ doc/docker.txt           :help docker
 - **Keymaps:** `KEYMAPS` in `ui/panel.lua` (`{ keys, desc, fn }`) is the only place to add panel mappings. `set_keymaps` maps them, and `panel.keymaps()` feeds the `?` float, so the help is always in sync.
 - **Help float** (`ui/help.lua`): a `nui.popup` anchored to the panel window (`relative = { type = "win" }`, centred), with a rounded border titled " Keymaps ". nui draws the border as a separate float, so the content window is relative to the border window. `q`/`<Esc>`/`?` close it and return focus to the panel. `BufLeave`/`WinLeave` close it without stealing focus. Panel `detach()` calls `help.close()`, and it does nothing when the panel is narrower than 20 columns.
 - **Compose** (`compose/`): a separate panel, not a section of `:Docker` (whose panel/tree are singletons). It reuses `cli.run`, `spinner`, config (`width`/`position`/`icons`), `docker.ui.tree.set_highlights()`, `sections.state_icon(state)` and the help float (`help.toggle(panel_module)`; default is the docker panel).
+  - **Command** (`compose/cmd.lua`): `resolve()` → `{ "docker", "compose" }` if `docker` exists and `docker compose version` succeeds (sync probe `_has_plugin`), else `{ "docker-compose" }`, else `nil, reason`. Only success is cached (`reset()`). All compose calls go through `cmd.run(args, cb, opts)` with args **after** the command (`{ "-f", file, … }`); unresolved → `{ ok = false, missing = true, err }`, and `:DockerCompose` shows that reason (not "not a valid compose file").
   - `:DockerCompose` checks the buffer **by content, not filename**: a saved, unmodified `.yml`/`.yaml` file, then `docker compose -f <abs> config --services` must succeed with ≥1 service; otherwise WARN and no panel. Open + (in panel / same file / non-YAML buffer) → close; another compose file → re-target (close + open).
   - Tree state (file, services, `ps` status, expanded, busy) lives in `compose/tree.lua`. Title node = 3 lines (title + help hint, file name, blank); `FIRST_LINE = 4`. Node ids `services`, `services:<name>`. Status from `compose ps -a --format json` (JSON lines or array; running replica wins); no container → `(not created)`. Load = `config --services` (+ `ps`), with a spinner on the header; `R` reloads both.
   - `s`: `compose -f <file> up -d <svc>` (`-d` or it never returns), `parse = "raw"`, `UP_TIMEOUT` 5 min, `busy[svc]` guard, spinner on the line, INFO/ERROR, then reload `ps` if the panel is open. Panel close kills load jobs, never `up`. `compose/panel.lua` `detach()` stops only its own spinners (`tree.reset()`).

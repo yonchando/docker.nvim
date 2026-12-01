@@ -50,7 +50,7 @@ check("killed job -> error, not ok", rk and not rk.ok and rk.err:find("stopped")
 local path = vim.env.PATH; vim.env.PATH = "/nonexistent"
 local rm, _, rm_ms = run({ "ps" })
 vim.env.PATH = path
-check("docker missing -> error, still async", not rm.ok and rm.err == "docker executable not found on PATH", vim.inspect(rm.err))
+check("docker missing -> error, still async", not rm.ok and rm.missing and vim.startswith(rm.err, "docker executable not found on PATH"), vim.inspect(rm.err))
 
 local g = cli._to_result({ code = 0, signal = 0, stdout = '{"a":1}\nnot json\n', stderr = "" }, "lines")
 check("bad JSON line -> error with line number", not g.ok and g.err == "could not parse docker output (line 2)", vim.inspect(g.err))

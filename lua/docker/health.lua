@@ -45,7 +45,7 @@ function M.check()
     end
 
     if vim.fn.executable("docker") ~= 1 then
-        vim.health.error("`docker` executable not found on PATH")
+        vim.health.error(require("docker.cli").missing_message("docker"))
     else
         local res = vim.system({ "docker", "version", "--format", "{{.Server.Version}}" }, { text = true }):wait(5000)
         if res.code == 0 then
@@ -56,14 +56,21 @@ function M.check()
                 "Start the Docker daemon or check permissions (docker group)",
             })
         end
-        local compose = vim.system({ "docker", "compose", "version", "--short" }, { text = true }):wait(5000)
-        if compose.code == 0 then
-            vim.health.ok("Docker Compose " .. vim.trim(compose.stdout or "") .. " (:DockerCompose)")
-        else
-            vim.health.warn("`docker compose` not available; :DockerCompose will not work", {
-                "Install the Docker Compose v2 plugin (docker-compose-plugin)",
-            })
-        end
+    end
+
+    local compose_cmd = require("docker.compose.cmd")
+    compose_cmd.reset()
+    local cmd, reason = compose_cmd.resolve()
+    if cmd then
+        local version = vim.list_extend(vim.list_extend({}, cmd), { "version", "--short" })
+        local res = vim.system(version, { text = true }):wait(5000)
+        vim.health.ok(
+            string.format("Docker Compose %s via `%s` (:DockerCompose)", vim.trim(res.stdout or ""), table.concat(cmd, " "))
+        )
+    else
+        vim.health.warn(reason .. "; :DockerCompose will not work", {
+            "Install the Docker Compose v2 plugin (docker-compose-plugin) or the standalone docker-compose",
+        })
     end
 
     check_config()

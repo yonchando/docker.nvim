@@ -1,0 +1,5 @@
+#!/bin/sh
+# Fake docker for tests/run.sh when the real CLI is not installed: :Docker only
+# opens when `docker` is on PATH, and the panel tests then see a "daemon down" error.
+echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2
+exit 1

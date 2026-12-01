@@ -43,6 +43,8 @@ denied, ...), the error is shown under the header; fix it and press `R`.
 - Neovim >= 0.10 (>= 0.12 to install with |vim.pack|)
 - nui.nvim: https://github.com/MunifTanjim/nui.nvim
 - The `docker` CLI on $PATH, with access to a running daemon
+- For |:DockerCompose|: the `docker compose` plugin, or the standalone
+  `docker-compose` binary
 - A Nerd Font (https://www.nerdfonts.com) for the title and help icons
 
 ==============================================================================
@@ -71,7 +73,8 @@ Calling `setup()` is optional; the defaults are used without it.
                                                                      *:Docker*
 :Docker         Toggle the panel. The panel also reopens cleanly after it
                 was closed with |:bdelete|, |:bwipeout|, |:quit| or
-                |CTRL-W_c|.
+                |CTRL-W_c|. Without `docker` on $PATH it warns and opens
+                nothing (on WSL: enable WSL integration in Docker Desktop).
 
                                                               *:DockerCompose*
 :DockerCompose  Toggle the compose panel for the current buffer. See
@@ -208,7 +211,8 @@ Headers show how many entries were loaded, in grey: `▾ Containers (5)`.
 8. LUA API                                                        *docker-api*
 
 docker.open()                                                  *docker.open()*
-    Open the panel. Does nothing if it is already open.
+    Open the panel. Does nothing if it is already open; warns and does
+    nothing when `docker` is not on $PATH.
 
 docker.close()                                                *docker.close()*
     Close the panel. Does nothing if it is already closed.
@@ -229,8 +233,8 @@ require("docker.compose").close()                     *docker.compose.close()*
 9. HEALTH                                                      *docker-health*
 
 Run `:checkhealth docker` to check the Neovim version, nui.nvim, the `docker`
-executable, whether the daemon is reachable and whether `docker compose` is
-available. A "configuration" section
+executable, whether the daemon is reachable and which compose command
+|:DockerCompose| uses (`docker compose` or `docker-compose`). A "configuration" section
 shows the active options and any problems from your last `setup()` call.
 
 ==============================================================================
@@ -298,6 +302,10 @@ compose file in the current buffer. The file name does not matter
 accept it and list at least one service. Otherwise a warning says why
 (not YAML, unsaved changes, docker's validation error, no services) and no
 panel opens.
+
+The compose command is `docker compose` when the plugin is installed,
+otherwise the standalone `docker-compose`. When neither exists, the warning
+says so instead of blaming the file.
 
 Running `:DockerCompose` again closes the panel when you are in the panel,
 in the same compose file or in a non-YAML buffer. From another compose file

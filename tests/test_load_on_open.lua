@@ -56,7 +56,7 @@ local spawned = 0
 local real_system = vim.system
 vim.system = function(...) spawned = spawned + 1; return real_system(...) end
 local path = vim.env.PATH; vim.env.PATH = "/nonexistent"
-vim.cmd("Docker"); idle(); vim.wait(100)
+panel.open(); idle(); vim.wait(100) -- bypass :Docker's PATH check: exercises cli.run's own
 vim.env.PATH = path; vim.system = real_system
 check("no docker: no process spawned", spawned == 0, "spawned=" .. spawned)
 local errs = 0
@@ -64,8 +64,8 @@ for name in pairs(want) do local _, h = top(name); if h:find(" " .. name .. " %(
 check("no docker: all 4 headers show (error)", errs == 4, vim.inspect(lines()))
 r = top("Containers"); vim.api.nvim_set_current_win(select(2, panel.handles())); vim.api.nvim_win_set_cursor(0, { r, 0 })
 vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
-check("expand shows the message", lines()[r + 1] == "    docker executable not found on PATH", vim.inspect(lines()[r + 1]))
-vim.cmd("Docker")
+check("expand shows the message", vim.startswith(lines()[r + 1] or "", "    docker executable not found on PATH"), vim.inspect(lines()[r + 1]))
+panel.close()
 
 -- render coalescing: 4 slow fake loads
 tree.clear_cache()

@@ -53,8 +53,15 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     HAVE_DOCKER=1
 fi
 
+# Without a docker CLI, :Docker refuses to open; put a fake one (always "daemon down")
+# on PATH so the panel tests still run. Docker tests are skipped in that case anyway.
+if ! command -v docker >/dev/null 2>&1; then
+    PATH="$PWD/tests/bin:$PATH"
+    export PATH
+fi
+
 ORDER=(config panel_toggle title_help spinner cli sections_load container_lines container_details
-    icons_images highlights drivers load_on_open actions compose actions_docker)
+    icons_images highlights drivers load_on_open actions compose missing_cli actions_docker)
 if [ ${#ONLY[@]} -gt 0 ]; then
     ORDER=("${ONLY[@]}")
 fi

@@ -39,7 +39,8 @@ A Neovim side panel for browsing Docker **containers**, **images**, **volumes** 
 
 - Neovim ≥ 0.10 (≥ 0.12 for `vim.pack`)
 - [nui.nvim](https://github.com/MunifTanjim/nui.nvim)
-- `docker` CLI on `$PATH`
+- `docker` CLI on `$PATH` (`:Docker` warns and stays closed without it; on WSL enable Docker Desktop's WSL integration)
+- For `:DockerCompose`: the `docker compose` plugin, or the standalone `docker-compose`
 - A [Nerd Font](https://www.nerdfonts.com) for the title and help icons
 
 ## Installation

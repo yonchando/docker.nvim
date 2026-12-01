@@ -41,8 +41,12 @@ function M.open(file)
         return
     end
     validating = true
-    require("docker.cli").run({ "compose", "-f", file, "config", "--services" }, function(result)
+    require("docker.compose.cmd").run({ "-f", file, "config", "--services" }, function(result)
         validating = false
+        if result.missing then
+            notify(result.err)
+            return
+        end
         if not result.ok then
             notify("not a valid compose file: " .. (result.err or "unknown error"))
             return

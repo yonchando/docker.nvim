@@ -314,7 +314,7 @@ function M.load(with_services)
     if #state.jobs > 0 or not state.tree or not state.file then
         return
     end
-    local cli = require("docker.cli")
+    local compose = require("docker.compose.cmd")
     local panel = require("docker.compose.panel")
     local gen = panel.generation()
     local file = state.file
@@ -333,7 +333,7 @@ function M.load(with_services)
     M.set_loading(HEADER_ID, true)
     local function start(args, cb)
         pending = pending + 1
-        local job = cli.run(vim.list_extend({ "compose", "-f", file }, args), function(result)
+        local job = compose.run(vim.list_extend({ "-f", file }, args), function(result)
             if panel.generation() == gen and state.file == file then
                 cb(result)
             end
@@ -446,12 +446,12 @@ function M.service_under_cursor()
     return node and node.service or nil
 end
 
----Arguments for `docker compose up` of one service (a test hook).
+---Arguments (after the compose command) for `up` of one service (a test hook).
 ---@param file string
 ---@param service string
 ---@return string[]
 function M._up_args(file, service)
-    return { "compose", "-f", file, "up", "-d", service }
+    return { "-f", file, "up", "-d", service }
 end
 
 ---Timeout for `up`: it may pull or build images first.
@@ -472,7 +472,7 @@ function M.up()
     state.busy[service] = true
     local node_id = HEADER_ID .. ":" .. service
     M.set_loading(node_id, true)
-    require("docker.cli").run(M._up_args(file, service), function(result)
+    require("docker.compose.cmd").run(M._up_args(file, service), function(result)
         state.busy[service] = nil
         if result.ok then
             vim.notify("docker.nvim: " .. service .. " is up", vim.log.levels.INFO)
