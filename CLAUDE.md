@@ -1,6 +1,6 @@
 # docker.nvim
 
-A Neovim Lua plugin. `:Docker` toggles a right-side nui.nvim panel with collapsible headers: **Containers, Images, Volumes, Networks**. Opening the panel runs the four `docker … ls` commands asynchronously (spinners on the headers) so each header shows its count; expanding lists the items. Containers expand into **Ports / Networks / Volumes / Env** (from `docker inspect`).
+A Neovim Lua plugin. `:DockerCompose` opens a second panel for the compose file in the current buffer. `:Docker` toggles a right-side nui.nvim panel with collapsible headers: **Containers, Images, Volumes, Networks**. Opening the panel runs the four `docker … ls` commands asynchronously (spinners on the headers) so each header shows its count; expanding lists the items. Containers expand into **Ports / Networks / Volumes / Env** (from `docker inspect`).
 
 The plugin is built **one step at a time, when the user asks**. Do only the requested step, then tick it below.
 
@@ -23,6 +23,9 @@ lua/docker/ui/tree.lua   nui.tree: headers → items → detail groups
 lua/docker/ui/spinner.lua vim.uv timer frame animator
 lua/docker/ui/help.lua   `?` keymap help float (nui.popup over the panel)
 lua/docker/actions.lua   container actions: start/stop/restart/remove/logs
+lua/docker/compose/init.lua   :DockerCompose: buffer check, validate, toggle/re-target
+lua/docker/compose/panel.lua  compose nui.split (same robust toggle), its KEYMAPS
+lua/docker/compose/tree.lua   title + Services header + service lines, `s` up
 doc/docker.txt           :help docker
 ```
 
@@ -78,6 +81,10 @@ doc/docker.txt           :help docker
   - Logs: a split from a normal window (`belowright <logs.height>new`, or `topleft new` if only the panel is left). `:new` gives the empty buffer a terminal job needs, and resets `winfixbuf`/`winfixwidth` copied from the panel. Started with `jobstart(cmd, { term = true })` on 0.11+ and `termopen` on 0.10. The buffer is `docker-logs://<name>` (ft `docker-logs`, bufhidden wipe), and a buffer-local `q` stops the job and wipes it. `l` again focuses the existing split. `actions._logs_cmd(id)` builds the command (a test hook). **Real-docker tests must use a throwaway container**, never the user's.
 - **Keymaps:** `KEYMAPS` in `ui/panel.lua` (`{ keys, desc, fn }`) is the only place to add panel mappings. `set_keymaps` maps them, and `panel.keymaps()` feeds the `?` float, so the help is always in sync.
 - **Help float** (`ui/help.lua`): a `nui.popup` anchored to the panel window (`relative = { type = "win" }`, centred), with a rounded border titled " Keymaps ". nui draws the border as a separate float, so the content window is relative to the border window. `q`/`<Esc>`/`?` close it and return focus to the panel. `BufLeave`/`WinLeave` close it without stealing focus. Panel `detach()` calls `help.close()`, and it does nothing when the panel is narrower than 20 columns.
+- **Compose** (`compose/`): a separate panel, not a section of `:Docker` (whose panel/tree are singletons). It reuses `cli.run`, `spinner`, config (`width`/`position`/`icons`), `docker.ui.tree.set_highlights()`, `sections.state_icon(state)` and the help float (`help.toggle(panel_module)`; default is the docker panel).
+  - `:DockerCompose` checks the buffer **by content, not filename**: a saved, unmodified `.yml`/`.yaml` file, then `docker compose -f <abs> config --services` must succeed with ≥1 service; otherwise WARN and no panel. Open + (in panel / same file / non-YAML buffer) → close; another compose file → re-target (close + open).
+  - Tree state (file, services, `ps` status, expanded, busy) lives in `compose/tree.lua`. Title node = 3 lines (title + help hint, file name, blank); `FIRST_LINE = 4`. Node ids `services`, `services:<name>`. Status from `compose ps -a --format json` (JSON lines or array; running replica wins); no container → `(not created)`. Load = `config --services` (+ `ps`), with a spinner on the header; `R` reloads both.
+  - `s`: `compose -f <file> up -d <svc>` (`-d` or it never returns), `parse = "raw"`, `UP_TIMEOUT` 5 min, `busy[svc]` guard, spinner on the line, INFO/ERROR, then reload `ps` if the panel is open. Panel close kills load jobs, never `up`. `compose/panel.lua` `detach()` stops only its own spinners (`tree.reset()`).
 - **Mappings (panel buffer):** `<CR>`/`o` toggle, `R` refresh, `s`/`x`/`r` start/stop/restart, `d` remove, `l` logs, `?` help, `q` close.
 
 ## Build steps
@@ -91,6 +98,7 @@ doc/docker.txt           :help docker
 - [x] 8. **Container details:** inspect → Ports / Networks / Volumes / Env collapsible groups
 - [x] 9. **Polish:** load on open (`load_on_open`, `reuse_seconds`), shared spinner timer + coalesced renders; header + group counts, `:checkhealth` configuration section (`config.errors`), README features + preview (state icons + highlights were done early, in step 7)
 - [x] 10. **Actions:** `s` start, `x` stop, `r` restart, `d` remove (confirm; `rm -f` when running), `l` logs split (`docker logs -f`), `logs` config
+- [x] 11. **Compose:** `:DockerCompose` (validate the buffer's compose file), Docker-Compose panel, Services with state, `s` = `up -d`, `R`, `?`, `:checkhealth` compose check
 
 ## Conventions
 - Lua, **4-space indent**, 120 columns, double quotes (`.stylua.toml`).

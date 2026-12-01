@@ -14,6 +14,7 @@ CONTENTS                                          *docker.nvim* *docker-contents
   9. Health ................................. |docker-health|
   10. Highlights ............................ |docker-highlights|
   11. Container actions ..................... |docker-actions|
+  12. Docker Compose ........................ |docker-compose|
 
 ==============================================================================
 1. INTRODUCTION                                          *docker-introduction*
@@ -71,6 +72,10 @@ Calling `setup()` is optional; the defaults are used without it.
 :Docker         Toggle the panel. The panel also reopens cleanly after it
                 was closed with |:bdelete|, |:bwipeout|, |:quit| or
                 |CTRL-W_c|.
+
+                                                              *:DockerCompose*
+:DockerCompose  Toggle the compose panel for the current buffer. See
+                |docker-compose|.
 
                                                          *docker-panel-buffer*
 The panel is a scratch buffer with 'filetype' `docker-panel`, unlisted and
@@ -211,11 +216,21 @@ docker.close()                                                *docker.close()*
 docker.toggle()                                              *docker.toggle()*
     Open the panel if it is closed, close it if it is open.
 
+require("docker.compose").toggle()                   *docker.compose.toggle()*
+    What |:DockerCompose| does.
+
+require("docker.compose").open({file})                 *docker.compose.open()*
+    Validate {file} (absolute path) and open the compose panel for it.
+
+require("docker.compose").close()                     *docker.compose.close()*
+    Close the compose panel. Does nothing if it is already closed.
+
 ==============================================================================
 9. HEALTH                                                      *docker-health*
 
 Run `:checkhealth docker` to check the Neovim version, nui.nvim, the `docker`
-executable and whether the daemon is reachable. A "configuration" section
+executable, whether the daemon is reachable and whether `docker compose` is
+available. A "configuration" section
 shows the active options and any problems from your last `setup()` call.
 
 ==============================================================================
@@ -272,5 +287,38 @@ error, then the Containers list refreshes (with any expanded details).
       in. `q` in that split closes it and stops following. Pressing `l`
       again for the same container jumps to its open split. The buffer is
       named `docker-logs://<name>` with 'filetype' `docker-logs`.
+
+==============================================================================
+12. DOCKER COMPOSE                                            *docker-compose*
+
+`:DockerCompose` opens a second panel, titled "Docker-Compose", for the
+compose file in the current buffer. The file name does not matter
+(`compose.yaml`, `docker-compose.dev.yml`, ...): the buffer must be a saved
+`.yml`/`.yaml` file, and `docker compose -f {file} config --services` must
+accept it and list at least one service. Otherwise a warning says why
+(not YAML, unsaved changes, docker's validation error, no services) and no
+panel opens.
+
+Running `:DockerCompose` again closes the panel when you are in the panel,
+in the same compose file or in a non-YAML buffer. From another compose file
+it switches the panel to that file.
+
+The panel shows the file name and a "Services" header with one line per
+service. Each service gets a state icon and its status in grey (from
+`docker compose ps -a`), or "(not created)" when it has no container yet.
+
+Mappings in the compose panel:
+
+  <CR> / o  Expand or collapse Services
+  R         Reload the service list and states
+  s         `docker compose -f {file} up -d {service}` for the service under
+            the cursor. The line shows a spinner; a message reports success
+            or the error, then the states refresh. `up` may pull or build
+            images, so it times out after 5 minutes instead of 30 seconds.
+  ?         Show the keymaps
+  q         Close the panel
+
+The panel uses the same `width`, `position`, `icons` and highlights as
+|:Docker|. Its buffer has 'filetype' `docker-compose-panel`.
 
  vim:tw=78:ts=8:ft=help:norl:

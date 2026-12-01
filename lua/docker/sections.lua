@@ -102,6 +102,15 @@ M.specs = {
     },
 }
 
+---Icon and highlight for a container state ("running", "exited", ...), as used by
+---the containers section; also used by the compose panel's services.
+---@param state string|nil
+---@return string icon, string hl
+function M.state_icon(state)
+    local key = STATE_KEYS[state] or OTHER_STATE
+    return state_icon(key[1]), key[2]
+end
+
 ---Sections in the order set by config.
 ---@return docker.Section[]
 function M.ordered()

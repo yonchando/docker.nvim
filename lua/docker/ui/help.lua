@@ -1,5 +1,7 @@
----Keymap help float (`?` in the panel), positioned over the panel window.
+---Keymap help float (`?` in a panel), positioned over the panel window.
 ---Content comes from panel.keymaps(), so it always matches the real mappings.
+---Works for any panel module with `handles()` and `keymaps()` (the docker panel
+---by default, the compose panel passes itself).
 
 local M = {}
 
@@ -7,6 +9,14 @@ local MIN_PANEL_WIDTH = 20
 
 ---@type NuiPopup|nil
 local popup = nil
+---Panel module the open float belongs to (focus returns there on close).
+local owner = nil
+
+---@param panel? table Panel module; default docker.ui.panel
+---@return table
+local function panel_or_default(panel)
+    return panel or require("docker.ui.panel")
+end
 
 local function set_highlights()
     vim.api.nvim_set_hl(0, "DockerHelpKey", { link = "Special", default = true })
@@ -27,16 +37,17 @@ function M.close(focus_panel)
     end
     local was_in_float = vim.api.nvim_get_current_win() == p.winid
     pcall(p.unmount, p)
-    local _, panel_win = require("docker.ui.panel").handles()
+    local _, panel_win = panel_or_default(owner).handles()
     if focus_panel and was_in_float and panel_win then
         pcall(vim.api.nvim_set_current_win, panel_win)
     end
 end
 
+---@param panel table
 ---@return NuiLine[] lines, integer width Display width of the widest line
-local function build_lines()
+local function build_lines(panel)
     local Line = require("nui.line")
-    local keymaps = require("docker.ui.panel").keymaps()
+    local keymaps = panel.keymaps()
 
     local key_col = 0
     for _, km in ipairs(keymaps) do
@@ -59,11 +70,13 @@ local function build_lines()
 end
 
 ---Open the float over the panel. No-op if the panel is closed or too narrow.
-function M.open()
+---@param panel? table Panel module; default docker.ui.panel
+function M.open(panel)
     if M.is_open() then
         return
     end
-    local _, panel_win = require("docker.ui.panel").handles()
+    panel = panel_or_default(panel)
+    local _, panel_win = panel.handles()
     if not panel_win then
         return
     end
@@ -73,7 +86,7 @@ function M.open()
     end
 
     set_highlights()
-    local lines, content_width = build_lines()
+    local lines, content_width = build_lines(panel)
     local Popup = require("nui.popup")
     local p = Popup({
         relative = { type = "win", winid = panel_win },
@@ -103,6 +116,7 @@ function M.open()
         },
     })
     popup = p
+    owner = panel
     p:mount()
 
     vim.bo[p.bufnr].modifiable = true
@@ -124,11 +138,12 @@ function M.open()
     end, { once = true })
 end
 
-function M.toggle()
+---@param panel? table Panel module; default docker.ui.panel
+function M.toggle(panel)
     if M.is_open() then
         M.close(true)
     else
-        M.open()
+        M.open(panel)
     end
 end
 

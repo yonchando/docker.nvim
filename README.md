@@ -33,6 +33,7 @@ A Neovim side panel for browsing Docker **containers**, **images**, **volumes** 
 - Errors (daemon down, permission denied, …) show inline under the header
 - Start, stop, restart and remove containers, and follow their logs in a split
 - `?` shows the keymaps
+- `:DockerCompose` opens a **Docker-Compose** panel for the compose file in the current buffer (any name; validated with `docker compose config`): its **Services** with state, and `s` runs `docker compose up -d <service>`
 
 ## Requirements
 
@@ -111,6 +112,16 @@ Lists (`sections`, `spinner.frames`) replace the defaults instead of merging, e.
 | `d` | Remove the container (asks first; running ones are force-removed) |
 | `l` | Follow the container's logs in a split (`q` closes it) |
 | `q` | Close the panel |
+
+Compose panel (`:DockerCompose` from a saved compose file):
+
+| Key / Command | Action |
+| --- | --- |
+| `:DockerCompose` | Toggle the panel (from another compose file: switch to it) |
+| `<CR>` / `o` | Expand or collapse Services |
+| `R` | Reload services and their state |
+| `s` | `docker compose up -d` the service under the cursor |
+| `?` / `q` | Keymaps / close |
 
 See `:help docker` and `:checkhealth docker`.
 

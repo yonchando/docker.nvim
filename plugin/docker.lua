@@ -14,3 +14,7 @@ end
 vim.api.nvim_create_user_command("Docker", function()
     require("docker").toggle()
 end, { desc = "Toggle the docker.nvim panel" })
+
+vim.api.nvim_create_user_command("DockerCompose", function()
+    require("docker.compose").toggle()
+end, { desc = "Toggle the docker.nvim compose panel for the current compose file" })

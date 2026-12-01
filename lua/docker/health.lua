@@ -56,6 +56,14 @@ function M.check()
                 "Start the Docker daemon or check permissions (docker group)",
             })
         end
+        local compose = vim.system({ "docker", "compose", "version", "--short" }, { text = true }):wait(5000)
+        if compose.code == 0 then
+            vim.health.ok("Docker Compose " .. vim.trim(compose.stdout or "") .. " (:DockerCompose)")
+        else
+            vim.health.warn("`docker compose` not available; :DockerCompose will not work", {
+                "Install the Docker Compose v2 plugin (docker-compose-plugin)",
+            })
+        end
     end
 
     check_config()
