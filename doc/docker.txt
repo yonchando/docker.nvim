@@ -1,0 +1,117 @@
+*docker.txt*  Browse Docker containers, images, volumes and networks
+
+==============================================================================
+CONTENTS                                          *docker.nvim* *docker-contents*
+
+  1. Introduction ........................... |docker-introduction|
+  2. Requirements ........................... |docker-requirements|
+  3. Installation ........................... |docker-installation|
+  4. Commands ............................... |docker-commands|
+  5. Configuration .......................... |docker-configuration|
+  6. Mappings ............................... |docker-mappings|
+  7. Sections ............................... |docker-sections|
+  8. Lua API ................................ |docker-api|
+  9. Health ................................. |docker-health|
+
+==============================================================================
+1. INTRODUCTION                                          *docker-introduction*
+
+docker.nvim opens a side panel with four collapsible headers: Containers,
+Images, Volumes and Networks. Expanding a header runs the matching `docker`
+command in the background, shows a spinner while it runs, then lists the
+results. Containers can be expanded further to show their ports, networks,
+volumes and environment variables.
+
+==============================================================================
+2. REQUIREMENTS                                          *docker-requirements*
+
+- Neovim >= 0.10 (>= 0.12 to install with |vim.pack|)
+- nui.nvim: https://github.com/MunifTanjim/nui.nvim
+- The `docker` CLI on $PATH, with access to a running daemon
+
+==============================================================================
+3. INSTALLATION                                          *docker-installation*
+
+With the built-in |vim.pack| (Neovim >= 0.12): >lua
+    vim.pack.add({
+        "https://github.com/MunifTanjim/nui.nvim",
+        "https://github.com/<owner>/docker.nvim",
+    })
+    require("docker").setup({})
+<
+With lazy.nvim: >lua
+    {
+        "<owner>/docker.nvim",
+        dependencies = { "MunifTanjim/nui.nvim" },
+        cmd = "Docker",
+        opts = {},
+    }
+<
+Calling `setup()` is optional; the defaults are used without it.
+
+==============================================================================
+4. COMMANDS                                                  *docker-commands*
+
+                                                                     *:Docker*
+:Docker         Toggle the panel. The panel also reopens cleanly after it
+                was closed with |:bdelete|, |:bwipeout|, |:quit| or
+                |CTRL-W_c|.
+
+==============================================================================
+5. CONFIGURATION                                        *docker-configuration*
+
+                                                             *docker.setup()*
+docker.setup({opts})
+    Default options: >lua
+    require("docker").setup({
+        width = 40,             -- panel width in columns
+        position = "right",     -- "right" | "left"
+        spinner = {
+            frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" },
+            interval = 80,      -- ms between frames
+        },
+        -- sections shown, in this order
+        sections = { "containers", "images", "volumes", "networks" },
+    })
+<
+==============================================================================
+6. MAPPINGS                                                  *docker-mappings*
+
+Buffer-local mappings in the panel:
+
+  <CR>, o       Expand or collapse the node under the cursor
+  R             Refresh the section or container under the cursor
+  q             Close the panel
+
+==============================================================================
+7. SECTIONS                                                  *docker-sections*
+
+Containers      `docker ps -a`. Each container expands into:
+                  Ports       host → container port bindings
+                  Networks    attached networks and IP addresses
+                  Volumes     mounts (source → destination, type, mode)
+                  Env         environment variables
+                Details are loaded with `docker inspect` on first expand.
+Images          `docker images`
+Volumes         `docker volume ls`
+Networks        `docker network ls`
+
+==============================================================================
+8. LUA API                                                        *docker-api*
+
+docker.open()                                                  *docker.open()*
+    Open the panel. Does nothing if it is already open.
+
+docker.close()                                                *docker.close()*
+    Close the panel. Does nothing if it is already closed.
+
+docker.toggle()                                              *docker.toggle()*
+    Open the panel if it is closed, close it if it is open.
+
+==============================================================================
+9. HEALTH                                                      *docker-health*
+
+Run `:checkhealth docker` to check the Neovim version, nui.nvim, the `docker`
+executable and whether the daemon is reachable.
+
+ vim:tw=78:ts=8:ft=help:norl:
