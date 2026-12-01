@@ -11,6 +11,7 @@ require("docker.compose.cmd").resolve = function() return { "docker", "compose" 
 local calls = {}
 local ps_out = ""
 local up_result = { ok = true }
+local up_hold = false -- `up` never finishes until killed
 cli.run = function(args, cb, opts)
     table.insert(calls, { args = args, opts = opts })
     local file = args[2]
@@ -27,8 +28,18 @@ cli.run = function(args, cb, opts)
         end
     elseif verb == "ps" then
         result = { ok = true, stdout = ps_out }
+    elseif verb == "up" and up_hold then
+        local killed = false
+        return { kill = function()
+            if killed then return end
+            killed = true
+            vim.schedule(function() cb({ ok = false, items = {}, err = "docker was stopped", code = 143 }) end)
+        end }
     elseif verb == "up" then
         result = up_result
+        if opts and opts.on_output then
+            vim.schedule(function() opts.on_output("Container " .. args[#args] .. "  Started") end)
+        end
     end
     vim.schedule(function() cb(vim.tbl_extend("keep", result, { items = {} })) end)
     return { kill = function() end }
@@ -157,9 +168,13 @@ check("up raw + long timeout", calls[1].opts.parse == "raw" and calls[1].opts.ti
 ps_out = '{"Service":"web","State":"running","Status":"Up"}\n{"Service":"db","State":"running","Status":"Up 1 second"}\n'
 settle()
 check("up done: not busy, info", not tree.is_busy("db") and last_note():find("db is up", 1, true) ~= nil, last_note())
+local console_text = table.concat(vim.tbl_map(function(l) return l.text end, require("docker.ui.console").lines()), "\n")
+check("up opens the console", require("docker.ui.console").is_open())
+check("up output in console", console_text:find("$ compose up -d db\nContainer db  Started\n✓ done", 1, true) ~= nil, console_text)
 check("status reloaded after up", vim.tbl_contains(vim.tbl_map(function(c) return c.args[3] end, calls), "ps") and table.concat(lines(), "\n"):find("db (Up 1 second)", 1, true) ~= nil)
 up_result = { ok = false, err = "pull access denied" }
 vim.fn.search("web ("); vim.api.nvim_feedkeys("s", "x", false); settle()
+check("up failure in console", require("docker.ui.console").lines()[#require("docker.ui.console").lines()].text == "✗ pull access denied")
 check("up failure notifies error", notes[#notes].level == vim.log.levels.ERROR and last_note():find("pull access denied", 1, true) ~= nil, last_note())
 
 -- R refresh reloads services + status
@@ -167,6 +182,52 @@ calls = {}
 vim.api.nvim_feedkeys("R", "x", false); settle()
 local verbs = vim.tbl_map(function(c) return c.args[3] end, calls)
 check("R reloads config + ps", vim.tbl_contains(verbs, "config") and vim.tbl_contains(verbs, "ps"))
+
+-- a running `up` survives close/reopen, and <C-c> cancels it
+up_hold = true
+vim.fn.search("db ("); vim.api.nvim_feedkeys("s", "x", false); settle()
+check("held up is busy", tree.is_busy("db") and tree.is_loading("services:db"))
+vim.api.nvim_feedkeys("q", "x", false); settle()
+check("panel closed while up runs", not panel.is_open() and tree.is_busy("db"))
+vim.cmd("edit " .. vim.fn.fnameescape(good)); vim.cmd("DockerCompose"); settle()
+check("reopen restores the up spinner", panel.is_open() and tree.is_loading("services:db"))
+vim.api.nvim_set_current_win(select(2, panel.handles()))
+vim.fn.search("db ("); notes = {}
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<C-c>", true, false, true), "x", false); settle()
+check("<C-c> cancels up", not tree.is_busy("db") and not tree.is_loading("services:db"))
+check("cancel notifies WARN", notes[#notes] and notes[#notes].level == vim.log.levels.WARN and last_note():find("up cancelled", 1, true) ~= nil, last_note())
+local cl = require("docker.ui.console").lines()
+check("console shows cancelled", cl[#cl].text == "✗ cancelled" and cl[#cl - 1].text:find("^C cancelling", 1, true) ~= nil, vim.inspect(cl[#cl]))
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<C-c>", true, false, true), "x", false)
+check("<C-c> with nothing running warns", last_note():find("no `up` running for db", 1, true) ~= nil, last_note())
+up_hold = false
+
+-- l = follow the service's logs in a terminal split
+check("_logs_cmd builds compose logs -f", vim.deep_equal(tree._logs_cmd({ "docker", "compose" }, "/x/c.yml", "db"),
+    { "docker", "compose", "-f", "/x/c.yml", "logs", "-f", "--tail", "200", "db" }))
+local logs_args
+tree._logs_cmd = function(cmd, file, service)
+    logs_args = { cmd, file, service }
+    return { "sh", "-c", "echo hello-" .. service .. "; sleep 30" }
+end
+local pw = select(2, panel.handles())
+vim.api.nvim_set_current_win(pw)
+vim.fn.search("db ("); vim.api.nvim_feedkeys("l", "x", false)
+local lw, lb = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
+vim.wait(2000, function() return table.concat(vim.api.nvim_buf_get_lines(lb, 0, -1, false), "\n"):find("hello-db", 1, true) ~= nil end)
+check("l opens a logs terminal", lw ~= pw and vim.bo[lb].buftype == "terminal" and vim.bo[lb].filetype == "docker-logs")
+check("l logs args", logs_args and vim.deep_equal(logs_args[1], { "docker", "compose" }) and logs_args[2] == good and logs_args[3] == "db", vim.inspect(logs_args))
+check("l buffer name", vim.api.nvim_buf_get_name(lb):find("docker-logs://compose/my-stack.yml/db", 1, true) ~= nil, vim.api.nvim_buf_get_name(lb))
+check("l shows output", table.concat(vim.api.nvim_buf_get_lines(lb, 0, -1, false), "\n"):find("hello-db", 1, true) ~= nil)
+check("l not split from the panel", vim.api.nvim_win_get_width(lw) ~= vim.api.nvim_win_get_width(pw) or vim.api.nvim_win_get_position(lw)[2] ~= vim.api.nvim_win_get_position(pw)[2])
+vim.api.nvim_set_current_win(pw); vim.fn.search("db ("); vim.api.nvim_feedkeys("l", "x", false)
+check("l again focuses the same split", vim.api.nvim_get_current_win() == lw)
+vim.api.nvim_feedkeys("q", "x", false); vim.wait(100)
+check("q closes the logs split", not vim.api.nvim_buf_is_valid(lb) and not vim.api.nvim_win_is_valid(lw))
+vim.api.nvim_set_current_win(pw)
+vim.api.nvim_win_set_cursor(pw, { tree.FIRST_LINE, 0 }); notes = {}
+vim.api.nvim_feedkeys("l", "x", false)
+check("l on header warns", last_note():find("no service", 1, true) ~= nil, last_note())
 
 -- help float lists compose keymaps
 vim.api.nvim_feedkeys("?", "x", false)

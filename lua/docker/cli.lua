@@ -9,6 +9,11 @@ local M = {}
 ---Kill docker after this many milliseconds.
 M.timeout = 30000
 
+---Jobs still in progress (removed in their exit callback), so `kill_all()` on
+---quit only touches commands that have not finished.
+---@type table<vim.SystemObj, true>
+local running = {}
+
 ---@alias docker.CliParse
 ---| "lines" # one JSON object per line (`--format '{{json .}}'`) → items[]
 ---| "json"  # the whole stdout is one JSON value (e.g. `docker inspect`) → items = value (array)
@@ -18,6 +23,7 @@ M.timeout = 30000
 ---@field parse? docker.CliParse Default "lines"
 ---@field timeout? integer Milliseconds; default M.timeout
 ---@field cmd? string[] Executable + leading args; default { "docker" } (e.g. { "docker-compose" })
+---@field on_output? fun(line: string) Called on the main loop for every stdout/stderr line as it arrives
 
 ---@class docker.CliResult
 ---@field ok boolean
@@ -131,6 +137,59 @@ function M._to_result(res, parse, timeout_ms)
     return result
 end
 
+---vim.system options that stream output to `on_output` line by line (stdout and
+---stderr each keep their own partial line; `\r` progress updates count as line
+---breaks). The returned `flush` sends any unterminated last lines and puts the
+---collected stdout/stderr back on the result, so parsing and errors are unchanged.
+---@param on_output fun(line: string)
+---@return table sys_opts, fun(res: vim.SystemCompleted): vim.SystemCompleted flush
+function M._stream_opts(on_output)
+    local collected = { stdout = {}, stderr = {} }
+    local partial = { stdout = "", stderr = "" }
+
+    ---@param lines string[]
+    local function emit(lines)
+        if #lines == 0 then
+            return
+        end
+        vim.schedule(function()
+            for _, line in ipairs(lines) do
+                pcall(on_output, line)
+            end
+        end)
+    end
+
+    ---@param name "stdout"|"stderr"
+    local function reader(name)
+        return function(_, data)
+            if not data then
+                return
+            end
+            table.insert(collected[name], data)
+            local text = (partial[name] .. data):gsub("\r\n", "\n"):gsub("\r", "\n")
+            local lines = vim.split(text, "\n", { plain = true })
+            partial[name] = table.remove(lines)
+            emit(lines)
+        end
+    end
+
+    local function flush(res)
+        local rest = {}
+        for _, name in ipairs({ "stdout", "stderr" }) do
+            if partial[name] ~= "" then
+                table.insert(rest, partial[name])
+                partial[name] = ""
+            end
+        end
+        emit(rest)
+        res.stdout = table.concat(collected.stdout)
+        res.stderr = table.concat(collected.stderr)
+        return res
+    end
+
+    return { text = true, stdout = reader("stdout"), stderr = reader("stderr") }, flush
+end
+
 ---Run `docker <args>` (or `opts.cmd <args>`) without blocking. `cb` runs on the main loop (vim.schedule),
 ---so it may touch buffers and windows. It is called exactly once, unless the job
 ---is killed through the returned handle, in which case it is still called with
@@ -167,8 +226,23 @@ function M.run(args, cb, opts)
         end
     end
 
-    local ok, job = pcall(vim.system, cmd, { text = true }, function(res)
+    local sys_opts = { text = true }
+    local flush_output
+    if opts.on_output then
+        sys_opts, flush_output = M._stream_opts(opts.on_output)
+    end
+
+    local exited = false
+    local job_ref ---@type vim.SystemObj|nil
+    local ok, job = pcall(vim.system, cmd, sys_opts, function(res)
+        exited = true
+        if job_ref then
+            running[job_ref] = nil
+        end
         stop_timer()
+        if flush_output then
+            res = flush_output(res)
+        end
         finish(M._to_result(res, parse, timed_out and timeout or nil))
     end)
     if not ok then
@@ -176,11 +250,33 @@ function M.run(args, cb, opts)
         finish({ ok = false, items = {}, err = "could not start docker: " .. tostring(job) })
         return nil
     end
+    if not exited then
+        job_ref = job
+        running[job] = true
+    end
     timer:start(timeout, 0, function()
         timed_out = true
         pcall(job.kill, job, 15)
     end)
     return job
+end
+
+---Send SIGTERM to every docker command still in progress (Neovim is quitting).
+---Finished commands, successful or not, are not tracked and never touched. Does
+---not wait: the docker / compose client cancels on its own.
+---@return integer count Jobs signalled
+function M.kill_all()
+    local jobs = vim.tbl_keys(running)
+    running = {}
+    for _, job in ipairs(jobs) do
+        pcall(job.kill, job, 15)
+    end
+    return #jobs
+end
+
+---@return integer
+function M.running_count()
+    return vim.tbl_count(running)
 end
 
 return M

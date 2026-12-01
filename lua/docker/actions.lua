@@ -4,9 +4,10 @@
 local M = {}
 
 local state = {
-    ---Containers with an action in flight, by ID; a second action on the same
-    ---container is ignored until the first finishes.
-    ---@type table<string, true>
+    ---Containers with an action in flight, by ID → the container's node id; a
+    ---second action on the same container is ignored until the first finishes.
+    ---Survives panel close/reopen, so the tree can show the spinner again.
+    ---@type table<string, string>
     busy = {},
 }
 
@@ -32,36 +33,41 @@ end
 ---@param args string[] e.g. { "stop", id }
 ---@param done_msg string e.g. "stopped"
 ---@param refresh string[] Section ids to reload afterwards (if loaded or containers)
-local function run(target, args, done_msg, refresh)
+---@param console? boolean Stream the output to the bottom console split
+local function run(target, args, done_msg, refresh, console)
     if state.busy[target.id] then
         return
     end
-    state.busy[target.id] = true
+    state.busy[target.id] = target.node_id
     local tree = require("docker.ui.tree")
     local panel = require("docker.ui.panel")
-    local gen = panel.generation()
     tree.set_loading(target.node_id, true)
+    local task = console and require("docker.ui.console").begin("docker " .. args[1] .. " " .. target.name) or nil
     require("docker.cli").run(args, function(result)
         state.busy[target.id] = nil
+        if task then
+            task.finish(result)
+        end
         if result.ok then
             notify(done_msg .. " " .. target.name)
         else
             notify(args[1] .. " " .. target.name .. " failed: " .. (result.err or "unknown error"), vim.log.levels.ERROR)
         end
-        if panel.generation() ~= gen then
-            return -- panel closed meanwhile: nothing to update
+        if not panel.is_open() then
+            return -- panel closed: it reloads on the next open
         end
+        -- The panel may have been reopened meanwhile (the spinner was restored).
         tree.set_loading(target.node_id, false)
         for _, section_id in ipairs(refresh) do
             tree.load_section(section_id)
         end
-    end, { parse = "raw" })
+    end, { parse = "raw", on_output = task and task.write or nil })
 end
 
 function M.start()
     local t = M.target()
     if t then
-        run(t, { "start", t.id }, "started", { "containers" })
+        run(t, { "start", t.id }, "started", { "containers" }, true)
     end
 end
 
@@ -75,7 +81,7 @@ end
 function M.restart()
     local t = M.target()
     if t then
-        run(t, { "restart", t.id }, "restarted", { "containers" })
+        run(t, { "restart", t.id }, "restarted", { "containers" }, true)
     end
 end
 
@@ -111,10 +117,16 @@ local function logs_bufname(name)
     return "docker-logs://" .. name
 end
 
----A normal window to split from: not the panel, not floating.
+---Plugin windows a logs split must not be opened from.
+local PLUGIN_FILETYPES = {
+    ["docker-panel"] = true,
+    ["docker-compose-panel"] = true,
+    ["docker-console"] = true,
+}
+
+---A normal window to split from: not a plugin panel/console, not floating.
 ---@return integer|nil
 local function editor_window()
-    local panel_buf = require("docker.ui.panel").handles()
     local candidates = { vim.fn.win_getid(vim.fn.winnr("#")) }
     vim.list_extend(candidates, vim.api.nvim_tabpage_list_wins(0))
     for _, win in ipairs(candidates) do
@@ -122,7 +134,7 @@ local function editor_window()
             win ~= 0
             and vim.api.nvim_win_is_valid(win)
             and vim.api.nvim_win_get_config(win).relative == ""
-            and vim.api.nvim_win_get_buf(win) ~= panel_buf
+            and not PLUGIN_FILETYPES[vim.bo[vim.api.nvim_win_get_buf(win)].filetype]
         then
             return win
         end
@@ -130,15 +142,14 @@ local function editor_window()
     return nil
 end
 
----Open (or focus) a bottom split following `docker logs -f` for the container.
----`q` in the split closes it, which stops the follow.
-function M.logs()
-    local t = M.target()
-    if not t then
-        return
-    end
-    local name = logs_bufname(t.name)
-    local existing = vim.fn.bufnr(name)
+---Open (or focus) a bottom terminal split following `cmd` (a `logs -f` command).
+---`q` in the split closes it, which stops the follow. Shared by the container
+---(`l` in :Docker) and compose service (`l` in :DockerCompose) logs.
+---@param bufname string e.g. "docker-logs://web"
+---@param cmd string[]
+---@param label string For messages, e.g. "web"
+function M.open_logs(bufname, cmd, label)
+    local existing = vim.fn.bufnr(bufname)
     if existing ~= -1 then
         local win = vim.fn.bufwinid(existing)
         if win ~= -1 then
@@ -148,7 +159,6 @@ function M.logs()
         pcall(vim.api.nvim_buf_delete, existing, { force = true })
     end
 
-    local cmd = M._logs_cmd(t.id)
     if vim.fn.executable(cmd[1]) ~= 1 then
         notify(cmd[1] .. " executable not found on PATH", vim.log.levels.ERROR)
         return
@@ -160,7 +170,7 @@ function M.logs()
         vim.api.nvim_set_current_win(base)
         vim.cmd("belowright " .. height .. "new")
     else
-        -- only the panel is left: open the split across the top instead
+        -- only plugin windows are left: open the split across the top instead
         vim.cmd("topleft " .. height .. "new")
     end
     -- :new opens a fresh empty buffer (what a terminal job needs). Undo window
@@ -178,11 +188,11 @@ function M.logs()
     end
     if not ok or job <= 0 then
         pcall(vim.api.nvim_buf_delete, buf, { force = true })
-        notify("could not start logs for " .. t.name, vim.log.levels.ERROR)
+        notify("could not start logs for " .. label, vim.log.levels.ERROR)
         return
     end
 
-    pcall(vim.api.nvim_buf_set_name, buf, name)
+    pcall(vim.api.nvim_buf_set_name, buf, bufname)
     vim.bo[buf].bufhidden = "wipe"
     vim.bo[buf].buflisted = false
     vim.bo[buf].filetype = "docker-logs"
@@ -197,10 +207,24 @@ function M.logs()
     vim.cmd("normal! G") -- follow: terminal output scrolls while the cursor is on the last line
 end
 
+---Open (or focus) a bottom split following `docker logs -f` for the container.
+function M.logs()
+    local t = M.target()
+    if t then
+        M.open_logs(logs_bufname(t.name), M._logs_cmd(t.id), t.name)
+    end
+end
+
 ---@param id string
 ---@return boolean
 function M.is_busy(id)
-    return state.busy[id] == true
+    return state.busy[id] ~= nil
+end
+
+---Node ids of containers with an action in flight.
+---@return string[]
+function M.busy_nodes()
+    return vim.tbl_values(state.busy)
 end
 
 return M

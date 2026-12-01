@@ -43,6 +43,9 @@ t("empty icon allowed", { icons = { docker = "" } }, function(o, e) return #e ==
 t("non-string icon -> default", { icons = { state = { running = 1 } } }, function(o, e) return #e == 1 and o.icons.state.running == "\u{f05e0}" end)
 t("unknown icon key", { icons = { foo = "x" } }, function(o, e) return #e == 1 and e[1]:find("icons.foo", 1, true) ~= nil end)
 t("unknown state key", { icons = { state = { stopped = "x" } } }, function(o, e) return #e == 1 and e[1]:find("icons.state.stopped", 1, true) ~= nil end)
+t("console defaults", {}, function(o, e) return #e == 0 and o.console.enabled == true and o.console.height == 12 end)
+t("console off", { console = { enabled = false } }, function(o, e) return #e == 0 and o.console.enabled == false and o.console.height == 12 end)
+t("console bad", { console = { enabled = "yes", height = 0 } }, function(o, e) return #e == 2 and o.console.enabled == true and o.console.height == 12 end)
 msgs = {}; c.setup({ width = 0, position = "up" }); print(msgs[1])
 
 print((FAILS or 0) == 0 and "ALL PASS" or (FAILS .. " FAILED"))

@@ -13,10 +13,12 @@ local CONTAINERS = {
     { ID = "bbb222", Names = "db", State = "exited", Status = "Exited (0)" },
 }
 local acts, lists, delay, fail_next = {}, {}, 0, nil
+local acts_opts
 cli.run = function(args, cb, opts)
     local verb = args[1]
     local list = ({ ps = true, images = true, volume = true, network = true, inspect = true })[verb]
     table.insert(list and lists or acts, table.concat(args, " "))
+    if not list then acts_opts = opts end
     local result
     if verb == "ps" then result = { ok = true, items = vim.deepcopy(CONTAINERS) }
     elseif verb == "inspect" then result = { ok = true, items = { { Config = { Image = "nginx" } } } }
@@ -46,6 +48,9 @@ local function act(key, name) acts, lists, notes = {}, {}, {}; press(key, row(na
 
 act("s", "db"); check("s -> start <ID>", vim.deep_equal(acts, { "start bbb222" }), vim.inspect(acts))
 check("  then ps reloads", vim.tbl_contains(lists, "ps -a --format {{json .}}"), vim.inspect(lists))
+local clines = require("docker.ui.console").lines()
+check("  start logged to console", require("docker.ui.console").is_open() and clines[1].text:find("$ docker start db", 1, true) and clines[#clines].text == "✓ done", vim.inspect(clines))
+check("  start streams output", acts_opts and acts_opts.on_output ~= nil)
 check("  notifies started", notes[1] and notes[1][1] == "docker.nvim: started db" and notes[1][2] == vim.log.levels.INFO, vim.inspect(notes))
 act("x", "web"); check("x -> stop", vim.deep_equal(acts, { "stop aaa111" }), vim.inspect(acts))
 act("r", "web"); check("r -> restart", vim.deep_equal(acts, { "restart aaa111" }), vim.inspect(acts))
@@ -73,6 +78,17 @@ press("x", row("web")); press("r", row("web"))
 check("second action while busy is ignored", vim.deep_equal(acts, { "stop aaa111" }), vim.inspect(acts))
 idle(); vim.wait(100)
 check("spinner gone after", lines()[row("web")]:match("%)$") ~= nil and not actions.is_busy("aaa111"), vim.inspect(lines()[row("web")]))
+
+-- close + reopen while an action runs: the spinner comes back, then clears and ps reloads
+acts, lists = {}, {}
+press("x", row("web"))
+vim.cmd("Docker"); check("panel closed mid-action", not panel.is_open() and actions.is_busy("aaa111"))
+vim.cmd("Docker"); vim.wait(50)
+check("reopen restores the action spinner", tree.is_loading("section:containers:aaa111"), vim.inspect(actions.busy_nodes()))
+lists = {}
+vim.wait(1000, function() return not actions.is_busy("aaa111") end, 10); vim.wait(50)
+check("spinner cleared after reopen", not tree.is_loading("section:containers:aaa111"))
+check("  and ps reloaded", vim.tbl_contains(lists, "ps -a --format {{json .}}"), vim.inspect(lists))
 delay = 0
 
 -- error

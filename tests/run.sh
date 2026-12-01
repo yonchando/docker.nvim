@@ -61,7 +61,7 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 
 ORDER=(config panel_toggle title_help spinner cli sections_load container_lines container_details
-    icons_images highlights drivers load_on_open actions compose missing_cli actions_docker)
+    icons_images highlights drivers load_on_open actions compose console missing_cli actions_docker)
 if [ ${#ONLY[@]} -gt 0 ]; then
     ORDER=("${ONLY[@]}")
 fi

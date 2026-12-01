@@ -1,6 +1,6 @@
 # docker.nvim
 
-A Neovim Lua plugin. `:DockerCompose` opens a second panel for the compose file in the current buffer. `:Docker` toggles a right-side nui.nvim panel with collapsible headers: **Containers, Images, Volumes, Networks**. Opening the panel runs the four `docker … ls` commands asynchronously (spinners on the headers) so each header shows its count; expanding lists the items. Containers expand into **Ports / Networks / Volumes / Env** (from `docker inspect`).
+A Neovim Lua plugin. `:DockerConsole` toggles the bottom output console. `:DockerCompose` opens a second panel for the compose file in the current buffer. `:Docker` toggles a right-side nui.nvim panel with collapsible headers: **Containers, Images, Volumes, Networks**. Opening the panel runs the four `docker … ls` commands asynchronously (spinners on the headers) so each header shows its count; expanding lists the items. Containers expand into **Ports / Networks / Volumes / Env** (from `docker inspect`).
 
 The plugin is built **one step at a time, when the user asks**. Do only the requested step, then tick it below.
 
@@ -11,7 +11,7 @@ The plugin is built **one step at a time, when the user asks**. Do only the requ
 
 ## Layout
 ```
-plugin/docker.lua        load guard + :Docker → require("docker").toggle()
+plugin/docker.lua        load guard + :Docker / :DockerCompose / :DockerConsole
 lua/docker/init.lua      public API: setup, open, close, toggle
 lua/docker/config.lua    defaults + options (works without setup())
 lua/docker/cli.lua       async docker runner: vim.system + vim.schedule, JSON-lines parse
@@ -22,11 +22,12 @@ lua/docker/ui/panel.lua  nui.split lifecycle, robust toggle
 lua/docker/ui/tree.lua   nui.tree: headers → items → detail groups
 lua/docker/ui/spinner.lua vim.uv timer frame animator
 lua/docker/ui/help.lua   `?` keymap help float (nui.popup over the panel)
+lua/docker/ui/console.lua bottom docker-console output split (start/restart/compose up)
 lua/docker/actions.lua   container actions: start/stop/restart/remove/logs
 lua/docker/compose/init.lua   :DockerCompose: buffer check, validate, toggle/re-target
 lua/docker/compose/cmd.lua    compose command: `docker compose` or `docker-compose` (cached)
 lua/docker/compose/panel.lua  compose nui.split (same robust toggle), its KEYMAPS
-lua/docker/compose/tree.lua   title + Services header + service lines, `s` up
+lua/docker/compose/tree.lua   title + Services header + service lines, `s` up, `l` logs, `<C-c>` cancel
 doc/docker.txt           :help docker
 ```
 
@@ -46,6 +47,8 @@ doc/docker.txt           :help docker
   - `opts.cmd` (default `{ "docker" }`) = executable + leading args. Missing executable → `{ missing = true, err = cli.missing_message(exe) }` (adds a WSL/Docker Desktop hint on WSL).
   - Timeout (`cli.timeout`, 30s): our own `vim.uv` timer sends SIGTERM. Don't use `vim.system`'s `timeout`, because the docker client traps SIGTERM and exits **143**, so code 124 never appears. Exit 130/143 or a signal means "docker was stopped".
   - Callers still check `panel.generation()` in `cb` before touching the UI.
+  - In-flight jobs are tracked in `cli.lua`'s `running` set (added after `vim.system`, removed in the exit callback). `cli.kill_all()` SIGTERMs only those (finished ones, ok or error, are never touched; nothing is undone) and is called from a `VimLeavePre` autocmd (`DockerQuit` augroup in `plugin/docker.lua`, only if `docker.cli` is already loaded). `cli.running_count()` for tests.
+  - `opts.on_output(line)` streams stdout/stderr line by line on the main loop (`M._stream_opts`; each stream keeps its own partial line, `\r` counts as a line break). The collected output is put back on `res.stdout`/`res.stderr`, so parsing and errors are unchanged; the last partial lines are flushed before `cb`.
 - **Spinner** (`ui/spinner.lua`): `spinner.start(on_frame)` → `{ stop }`. **One shared `vim.uv` timer** drives all spinners: every active spinner gets the same frame on each tick (in sync). The timer starts with the first spinner, stops with the last, and a fresh animation starts at frame 1. Frames and interval come from `config.options.spinner` (default 80ms, `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`). The first frame is delivered synchronously, and ticks run through `vim.schedule_wrap`. `stop()` is idempotent. A spinner whose `on_frame` errors is stopped. `stop_all()` (panel `detach()`) and `count()` cover them all.
   - Rendering: `tree.set_loading(id, true)` renders once immediately, then spinner frames call `tree.request_render()`, which coalesces to **one render per event-loop turn** however many spinners run (≈12/s with 4 loading, not ≈50).
 - **Commands:**
@@ -89,7 +92,10 @@ doc/docker.txt           :help docker
   - `:DockerCompose` checks the buffer **by content, not filename**: a saved, unmodified `.yml`/`.yaml` file, then `docker compose -f <abs> config --services` must succeed with ≥1 service; otherwise WARN and no panel. Open + (in panel / same file / non-YAML buffer) → close; another compose file → re-target (close + open).
   - Tree state (file, services, `ps` status, expanded, busy) lives in `compose/tree.lua`. Title node = 3 lines (title + help hint, file name, blank); `FIRST_LINE = 4`. Node ids `services`, `services:<name>`. Status from `compose ps -a --format json` (JSON lines or array; running replica wins); no container → `(not created)`. Load = `config --services` (+ `ps`), with a spinner on the header; `R` reloads both.
   - `s`: `compose -f <file> up -d <svc>` (`-d` or it never returns), `parse = "raw"`, `UP_TIMEOUT` 5 min, `busy[svc]` guard, spinner on the line, INFO/ERROR, then reload `ps` if the panel is open. Panel close kills load jobs, never `up`. `compose/panel.lua` `detach()` stops only its own spinners (`tree.reset()`).
-- **Mappings (panel buffer):** `<CR>`/`o` toggle, `R` refresh, `s`/`x`/`r` start/stop/restart, `d` remove, `l` logs, `?` help, `q` close.
+- **Console** (`ui/console.lua`): one shared bottom `nui.split` (`relative = "editor"`, `position = "bottom"`, `size = console.height`, `enter = false`, so focus stays). Buffer `docker-console://`, ft `docker-console`, `bufhidden=wipe`, not modifiable; `winfixbuf`/`winfixheight`; `q` closes. Same robust `is_open()` + external-close handling as the panel. History lives in module `state.lines` (`{ text, hl }`, capped at `MAX_LINES` 1000) and is re-rendered on open. `console.begin(title)` opens it when `console.enabled`, appends `── HH:MM:SS  $ <title>` (`DockerConsoleHeader`) and returns `{ write(line), finish(result) }`; `finish` appends `✓ done` (`DockerConsoleOk`) or `✗ <err> (exit N)` (`DockerError`). Used by `actions` start/restart (`run(..., console = true)`) and compose `up`, both passing `on_output = task.write` and then `task.set_job(job)`. Tasks with a job are tracked in `state.running`; `console.cancel()` / `<C-c>` in the console kills the newest (`job:kill(15)`), and `finish` then writes `✗ cancelled` (`DockerConsoleWarn`). `c` in both panels and `:DockerConsole` toggle it.
+- **Running work survives reopen:** `actions` `state.busy[id] = node_id` (`busy_nodes()`); `ui/tree.lua` `restore_busy()` puts spinners back in `create()` and after a Containers reload. The action callback clears the spinner and reloads when the panel **is open now** (not same generation). Compose `state.busy[svc] = { file, task }`; `create()` restores spinners for the same file; `<C-c>` in the compose panel = `tree.cancel()`.
+- **Logs split** is shared: `actions.open_logs(bufname, cmd, label)` (editor window = not floating and not ft `docker-panel`/`docker-compose-panel`/`docker-console`). `l` in :Docker → `docker-logs://<name>`; `l` in the compose panel → `compose/tree.logs()`: `<compose cmd> -f <file> logs -f --tail N <svc>` (`_logs_cmd(cmd, file, svc)` test hook), buffer `docker-logs://compose/<file name>/<svc>`.
+- **Mappings (panel buffer):** `<CR>`/`o` toggle, `R` refresh, `s`/`x`/`r` start/stop/restart, `d` remove, `l` logs, `c` console, `?` help, `q` close.
 
 ## Build steps
 - [x] 1. **Structure:** module skeletons, `:Docker` command, config defaults, health check, vimdoc, README
@@ -103,6 +109,7 @@ doc/docker.txt           :help docker
 - [x] 9. **Polish:** load on open (`load_on_open`, `reuse_seconds`), shared spinner timer + coalesced renders; header + group counts, `:checkhealth` configuration section (`config.errors`), README features + preview (state icons + highlights were done early, in step 7)
 - [x] 10. **Actions:** `s` start, `x` stop, `r` restart, `d` remove (confirm; `rm -f` when running), `l` logs split (`docker logs -f`), `logs` config
 - [x] 11. **Compose:** `:DockerCompose` (validate the buffer's compose file), Docker-Compose panel, Services with state, `s` = `up -d`, `R`, `?`, `:checkhealth` compose check
+- [x] 12. **Console:** bottom `docker-console` split streaming start/restart/`compose up` output (`cli.run` `on_output`), `console` config, `c` toggle
 
 ## Conventions
 - Lua, **4-space indent**, 120 columns, double quotes (`.stylua.toml`).

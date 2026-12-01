@@ -37,8 +37,9 @@ local state = {
     ---Running load jobs (config/ps); killed when the panel closes.
     ---@type vim.SystemObj[]
     jobs = {},
-    ---Services with a running `up`, so a second `s` waits for the first.
-    ---@type table<string, boolean>
+    ---Services with a running `up`, so a second `s` waits for the first. Kept
+    ---across panel close/reopen (the spinner is restored) until `up` finishes.
+    ---@type table<string, { file: string, task: docker.ConsoleTask }>
     busy = {},
 }
 
@@ -386,6 +387,13 @@ function M.create(bufnr, buf_options)
         tree:get_node(HEADER_ID):expand()
     end
     tree:render()
+    -- An `up` started before the panel was closed is still running: show its spinner again.
+    for service, busy in pairs(state.busy) do
+        local node_id = HEADER_ID .. ":" .. service
+        if busy.file == state.file and tree:get_node(node_id) then
+            M.set_loading(node_id, true)
+        end
+    end
     M.load(state.services == nil)
     return tree
 end
@@ -458,6 +466,7 @@ end
 M.UP_TIMEOUT = 300000
 
 ---`docker compose up -d <service>` for the service under the cursor (`s`).
+---Its output streams to the console split; `<C-c>` cancels it.
 function M.up()
     local service = M.service_under_cursor()
     local file = state.file
@@ -469,12 +478,19 @@ function M.up()
         vim.notify("docker.nvim: " .. service .. " is already starting", vim.log.levels.WARN)
         return
     end
-    state.busy[service] = true
     local node_id = HEADER_ID .. ":" .. service
+    local task = require("docker.ui.console").begin("compose up -d " .. service)
+    local busy = { file = file, task = task }
+    state.busy[service] = busy
     M.set_loading(node_id, true)
-    require("docker.compose.cmd").run(M._up_args(file, service), function(result)
-        state.busy[service] = nil
-        if result.ok then
+    local job = require("docker.compose.cmd").run(M._up_args(file, service), function(result)
+        if state.busy[service] == busy then
+            state.busy[service] = nil
+        end
+        task.finish(result)
+        if task.cancelled then
+            vim.notify("docker.nvim: " .. service .. ": up cancelled", vim.log.levels.WARN)
+        elseif result.ok then
             vim.notify("docker.nvim: " .. service .. " is up", vim.log.levels.INFO)
         else
             vim.notify("docker.nvim: " .. service .. ": " .. (result.err or "failed"), vim.log.levels.ERROR)
@@ -483,12 +499,54 @@ function M.up()
             M.set_loading(node_id, false)
             M.load(false)
         end
-    end, { parse = "raw", timeout = M.UP_TIMEOUT })
+    end, { parse = "raw", timeout = M.UP_TIMEOUT, on_output = task.write })
+    task.set_job(job)
+end
+
+---Command for a service's logs terminal (a test hook can replace it).
+---@param cmd string[] Resolved compose command, e.g. { "docker", "compose" }
+---@param file string
+---@param service string
+---@return string[]
+function M._logs_cmd(cmd, file, service)
+    local tail = require("docker.config").options.logs.tail
+    return vim.list_extend(vim.deepcopy(cmd), { "-f", file, "logs", "-f", "--tail", tostring(tail), service })
+end
+
+---Open (or focus) a bottom split following `compose logs -f` for the service
+---under the cursor (`l`). `q` in the split closes it.
+function M.logs()
+    local service = M.service_under_cursor()
+    local file = state.file
+    if not service or not file then
+        vim.notify("docker.nvim: no service under the cursor", vim.log.levels.WARN)
+        return
+    end
+    local cmd, reason = require("docker.compose.cmd").resolve()
+    if not cmd then
+        vim.notify("docker.nvim: " .. (reason or "no docker compose command found"), vim.log.levels.ERROR)
+        return
+    end
+    local bufname = string.format("docker-logs://compose/%s/%s", vim.fn.fnamemodify(file, ":t"), service)
+    require("docker.actions").open_logs(bufname, M._logs_cmd(cmd, file, service), service)
+end
+
+---Cancel the running `up` of the service under the cursor (`<C-c>`).
+function M.cancel()
+    local service = M.service_under_cursor()
+    if not service then
+        vim.notify("docker.nvim: no service under the cursor", vim.log.levels.WARN)
+        return
+    end
+    local busy = state.busy[service]
+    if not busy or busy.file ~= state.file or not busy.task.cancel() then
+        vim.notify("docker.nvim: no `up` running for " .. service, vim.log.levels.WARN)
+    end
 end
 
 ---@return boolean
 function M.is_busy(service)
-    return state.busy[service] == true
+    return state.busy[service] ~= nil
 end
 
 return M

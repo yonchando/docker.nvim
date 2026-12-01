@@ -15,6 +15,7 @@ CONTENTS                                          *docker.nvim* *docker-contents
   10. Highlights ............................ |docker-highlights|
   11. Container actions ..................... |docker-actions|
   12. Docker Compose ........................ |docker-compose|
+  13. Console ............................... |docker-console|
 
 ==============================================================================
 1. INTRODUCTION                                          *docker-introduction*
@@ -76,6 +77,10 @@ Calling `setup()` is optional; the defaults are used without it.
                 |CTRL-W_c|. Without `docker` on $PATH it warns and opens
                 nothing (on WSL: enable WSL integration in Docker Desktop).
 
+                                                              *:DockerConsole*
+:DockerConsole  Toggle the output console split (start / restart /
+                compose up output), from any window. See |docker-console|.
+
                                                               *:DockerCompose*
 :DockerCompose  Toggle the compose panel for the current buffer. See
                 |docker-compose|.
@@ -113,6 +118,10 @@ docker.setup({opts})
             height = 15,        -- lines
             tail = 200,         -- history lines before following (0 = new only)
         },
+        console = {             -- bottom output split |docker-console|
+            enabled = true,     -- open it on start / restart / compose up
+            height = 12,        -- lines
+        },
         icons = {              -- "" hides an icon
             docker = "󰡨",      -- title (nf-md-docker)
             help = "󰘥",        -- help hint (nf-md-help)
@@ -145,6 +154,7 @@ docker.setup({opts})
     of strings, `sections` a non-empty list of known ids with no
     duplicates, `load_on_open` a boolean, `reuse_seconds` a non-negative
     integer, `logs.height` a positive integer, `logs.tail` a non-negative
+    integer, `console.enabled` a boolean, `console.height` a positive
     integer, and every icon a string. Unknown keys (typos) are reported
     too. Every problem is listed in one warning, and the invalid options
     fall back to their defaults, so the panel still works.
@@ -168,6 +178,7 @@ Buffer-local mappings in the panel:
   r             Restart it
   d             Remove it (asks first)
   l             Follow its logs in a split below the editor
+  c             Toggle the output console  |docker-console|
   q             Close the panel
 
 ==============================================================================
@@ -264,6 +275,11 @@ refreshed on |:colorscheme|.
   DockerDetail      Grey (status) after a name links to |hl-Comment|
                     and counts like (5)
   DockerGroup       Ports/Networks/Volumes/Env links to |hl-Label|
+  DockerConsoleHeader
+                    "$ command" console line   links to |hl-Title|
+  DockerConsoleOk   "✓ done" in the console    links to |hl-DiagnosticOk|
+  DockerConsoleWarn "^C cancelling", "✗ cancelled"
+                                               links to |hl-DiagnosticWarn|
 
 Example: >lua
     vim.api.nvim_set_hl(0, "DockerSection", { fg = "#2496ed", bold = true })
@@ -278,7 +294,8 @@ under it (Image, Ports, Env, ...). Elsewhere they warn and do nothing.
   s   `docker start`      x   `docker stop`      r   `docker restart`
 
 While an action runs, the container line shows a spinner and further
-actions on that container are ignored. A message reports success or the
+actions on that container are ignored. Start and restart also stream their
+output to the console split |docker-console|. A message reports success or the
 error, then the Containers list refreshes (with any expanded details).
 
   d   Remove. Asks for confirmation first. A stopped container is removed
@@ -323,10 +340,49 @@ Mappings in the compose panel:
             the cursor. The line shows a spinner; a message reports success
             or the error, then the states refresh. `up` may pull or build
             images, so it times out after 5 minutes instead of 30 seconds.
+            Its output (pull, build, create) streams into the console
+            split |docker-console|.
+  l         Follow the service's logs: a split below your editor window
+            running `docker compose -f {file} logs -f --tail {logs.tail}
+            {service}` in a terminal (same as `l` in |docker-actions|).
+            `q` closes it; `l` again jumps to it. Buffer name
+            `docker-logs://compose/{file name}/{service}`.
+  <C-c>     Cancel the running `up` of the service under the cursor
+  c         Toggle the console split
   ?         Show the keymaps
   q         Close the panel
 
 The panel uses the same `width`, `position`, `icons` and highlights as
 |:Docker|. Its buffer has 'filetype' `docker-compose-panel`.
+
+==============================================================================
+13. CONSOLE                                                   *docker-console*
+
+Start / restart (|docker-actions|) and compose `up` (|docker-compose|) open a
+split across the bottom of the editor (nui.nvim, `console.height` lines) and
+write the command's output into it as it arrives: a header line
+`── 14:03:12  $ docker start web`, every stdout/stderr line, then `✓ done`
+or `✗ {error} (exit N)`. The cursor stays where it was.
+
+The buffer is `docker-console://` with 'filetype' `docker-console`. The log
+is kept while Neovim runs (last 1000 lines), so closing the split (`q`,
+|:bd|, |:q|) loses nothing: `c` in either panel toggles it back, and the
+next command reopens it. Set `console.enabled = false` to never open it.
+
+Reopen it from anywhere with |:DockerConsole|.
+
+Mappings in the console:
+
+  <C-c>     Cancel the newest command that is still running (SIGTERM). Its
+            block ends with `✗ cancelled`.
+  q         Close the console (the log is kept)
+
+A command keeps running when you close a panel. Reopening the panel puts the
+spinner back on its container or service line until it finishes.
+
+Quitting Neovim (|:qa|, |:qa!|, ...) cancels docker commands that are still
+in progress (SIGTERM), so a long `compose up` does not outlive the editor.
+Commands that already finished, successfully or not, are left alone, and
+nothing is undone: started containers keep running. |:cq| skips this.
 
  vim:tw=78:ts=8:ft=help:norl:

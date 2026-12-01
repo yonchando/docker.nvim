@@ -131,6 +131,27 @@ local KEYMAPS = {
         end,
     },
     {
+        keys = { "l" },
+        desc = "Service logs (docker compose logs -f)",
+        fn = function()
+            require("docker.compose.tree").logs()
+        end,
+    },
+    {
+        keys = { "<C-c>" },
+        desc = "Cancel the service's running up",
+        fn = function()
+            require("docker.compose.tree").cancel()
+        end,
+    },
+    {
+        keys = { "c" },
+        desc = "Toggle output console",
+        fn = function()
+            require("docker.ui.console").toggle()
+        end,
+    },
+    {
         keys = { "?" },
         desc = "Show this help",
         fn = function()

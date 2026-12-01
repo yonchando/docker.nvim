@@ -87,6 +87,9 @@ function M.set_highlights()
     set(0, "DockerError", { link = "DiagnosticError", default = true })
     set(0, "DockerDetail", { link = "Comment", default = true })
     set(0, "DockerGroup", { link = "Label", default = true })
+    set(0, "DockerConsoleHeader", { link = "Title", default = true })
+    set(0, "DockerConsoleOk", { link = "DiagnosticOk", default = true })
+    set(0, "DockerConsoleWarn", { link = "DiagnosticWarn", default = true })
     -- icons: colour only
     set(0, "DockerIcon", color_of("Special"))
     set(0, "DockerTitleIcon", color_of("Special"))
@@ -398,6 +401,19 @@ local load_container -- forward declaration
 ---Put a section's cached data into the live tree, keep expand state, and load
 ---details of expanded containers that are missing them.
 ---@param section_id string
+---Put the spinner back on containers whose action (start/stop/...) is still running,
+---e.g. after the panel was closed and reopened.
+local function restore_busy()
+    if not state.tree or not package.loaded["docker.actions"] then
+        return
+    end
+    for _, node_id in ipairs(require("docker.actions").busy_nodes()) do
+        if state.tree:get_node(node_id) then
+            M.set_loading(node_id, true)
+        end
+    end
+end
+
 local function apply_children(section_id)
     local header = state.tree and state.tree:get_node("section:" .. section_id)
     if not header then
@@ -405,6 +421,9 @@ local function apply_children(section_id)
     end
     header.detail = section_count(section_id)
     state.tree:set_nodes(child_nodes(section_id), header.id)
+    if section_id == "containers" then
+        restore_busy()
+    end
     for _, node in ipairs(restore_expanded(header.id)) do
         load_container(node.container, node.id)
     end
@@ -495,6 +514,7 @@ function M.create(bufnr, buf_options)
     state.tree = tree
     local containers = restore_expanded(nil)
     tree:render()
+    restore_busy()
     local opts = require("docker.config").options
     for _, node in ipairs(tree:get_nodes()) do
         ---@cast node docker.TreeNode

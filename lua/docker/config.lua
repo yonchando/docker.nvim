@@ -19,6 +19,10 @@ local M = {}
 ---@field expanded? string Expanded node (default ▾)
 ---@field state? docker.StateIconsConfig
 
+---@class docker.ConsoleConfig
+---@field enabled? boolean Open the bottom console split when a container starts / a service comes up
+---@field height? integer Console split height in lines
+
 ---@class docker.LogsConfig
 ---@field height? integer Logs split height in lines (default 15)
 ---@field tail? integer Lines of history before following (default 200; 0 = only new lines)
@@ -30,6 +34,7 @@ local M = {}
 ---@field sections? string[] Section ids, in display order
 ---@field load_on_open? boolean Load every section when the panel opens (default true); false = load on expand only
 ---@field logs? docker.LogsConfig Container logs split (`l` in the panel)
+---@field console? docker.ConsoleConfig Bottom output split for start / compose up
 ---@field reuse_seconds? integer On open, skip sections loaded less than this many seconds ago (0 = always reload)
 ---@field icons? docker.IconsConfig Icons; "" hides one. Defaults need a Nerd Font
 
@@ -50,6 +55,10 @@ M.defaults = {
     logs = {
         height = 15,
         tail = 200,
+    },
+    console = {
+        enabled = true,
+        height = 12,
     },
     icons = {
         docker = "󰡨", -- nf-md-docker
@@ -157,6 +166,14 @@ local rules = {
     { path = "reuse_seconds", check = is_nonneg_int, expected = "a non-negative integer (seconds)" },
     { path = "logs.height", check = is_pos_int, expected = "a positive integer (lines)" },
     { path = "logs.tail", check = is_nonneg_int, expected = "a non-negative integer (lines)" },
+    {
+        path = "console.enabled",
+        check = function(v)
+            return type(v) == "boolean"
+        end,
+        expected = "true or false",
+    },
+    { path = "console.height", check = is_pos_int, expected = "a positive integer (lines)" },
 }
 
 ---Every icon must be a string ("" hides it).

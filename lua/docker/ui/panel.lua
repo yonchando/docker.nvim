@@ -175,6 +175,13 @@ local KEYMAPS = {
         end,
     },
     {
+        keys = { "c" },
+        desc = "Toggle output console",
+        fn = function()
+            require("docker.ui.console").toggle()
+        end,
+    },
+    {
         keys = { "?" },
         desc = "Show this help",
         fn = function()
