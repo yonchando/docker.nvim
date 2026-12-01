@@ -133,6 +133,13 @@ local KEYMAPS = {
         end,
     },
     {
+        keys = { "R" },
+        desc = "Refresh section",
+        fn = function()
+            require("docker.ui.tree").refresh_node()
+        end,
+    },
+    {
         keys = { "?" },
         desc = "Show this help",
         fn = function()

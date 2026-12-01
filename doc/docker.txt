@@ -23,6 +23,11 @@ command in the background, shows a spinner while it runs, then lists the
 results. Containers can be expanded further to show their ports, networks,
 volumes and environment variables.
 
+Results are cached: collapsing and expanding a header, or closing and
+reopening the panel, shows the cached list without running docker again.
+Press `R` to refresh. If docker fails (daemon not running, permission
+denied, ...), the error is shown under the header; fix it and press `R`.
+
 ==============================================================================
 2. REQUIREMENTS                                          *docker-requirements*
 
@@ -76,7 +81,7 @@ buffers cannot be opened in it. Use the filetype to customise it: >lua
 docker.setup({opts})
     Default options: >lua
     require("docker").setup({
-        width = 40,             -- columns, or a percentage of the editor: "33%"
+        width = 65,             -- columns, or a percentage of the editor: "33%"
         position = "right",     -- "right" | "left"
         spinner = {
             frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" },
@@ -108,7 +113,9 @@ docker.setup({opts})
 Buffer-local mappings in the panel:
 
   <CR>, o       Expand or collapse the node under the cursor
-  R             Refresh the section or container under the cursor
+  R             Refresh the section under the cursor (on its header or any
+                of its lines); expands it if collapsed. The old list stays
+                until the new one arrives
   ?             Show the keymaps in a float over the panel; `q`, `<Esc>`
                 or `?` closes it (so does moving to another window)
   q             Close the panel
@@ -116,7 +123,13 @@ Buffer-local mappings in the panel:
 ==============================================================================
 7. SECTIONS                                                  *docker-sections*
 
-Containers      `docker ps -a`. Each container expands into:
+Containers      `docker ps -a`. Each line shows a state icon, the name and
+                the status in grey: >
+                    󰗠 web (Up 8 minutes)
+                    󰅙 db (Exited (0) 2 hours ago)
+<                State icons: 󰗠 running, 󰅙 exited/dead,
+                󰏦 paused/restarting, 󰝦 created/other.
+                Each container expands into:
                   Ports       host → container port bindings
                   Networks    attached networks and IP addresses
                   Volumes     mounts (source → destination, type, mode)
@@ -156,6 +169,14 @@ override them:
   DockerTitleIcon   Docker icon in the title   links to |hl-Special|
   DockerHelpHint    "Help <?>" hint            links to |hl-Comment|
   DockerHelpKey     Keys in the `?` float      links to |hl-Special|
+  DockerSpinner     Loading spinner            links to |hl-DiagnosticInfo|
+  DockerEmpty       "(none)" placeholder       links to |hl-Comment|
+  DockerError       Error shown in a section   links to |hl-DiagnosticError|
+  DockerRunning     Running container icon     links to |hl-DiagnosticOk|
+  DockerExited      Exited/dead container icon links to |hl-DiagnosticError|
+  DockerPaused      Paused/restarting icon     links to |hl-DiagnosticWarn|
+  DockerCreated     Created/other state icon   links to |hl-Comment|
+  DockerDetail      Grey (status) after a name links to |hl-Comment|
 
 Example: >lua
     vim.api.nvim_set_hl(0, "DockerSection", { fg = "#2496ed", bold = true })

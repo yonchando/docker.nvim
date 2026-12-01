@@ -44,7 +44,7 @@ require("docker").setup({})
 
 ```lua
 require("docker").setup({
-    width = 40, -- columns, or a percentage of the editor: "33%"
+    width = 65, -- columns, or a percentage of the editor: "33%"
     position = "right", -- "right" | "left"
     spinner = {
         frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" },

@@ -17,7 +17,7 @@ M.known_sections = { "containers", "images", "volumes", "networks" }
 
 ---@type docker.Config
 M.defaults = {
-    width = 40,
+    width = 65,
     position = "right",
     spinner = {
         frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" },
