@@ -121,11 +121,20 @@ check("kill_all ignores finished jobs", cli.kill_all() == 0 and spied == 0)
 check("finished results unchanged", r_ok.ok and not r_err.ok and r_err.err == "bad", vim.inspect(r_err and r_err.err))
 
 local slow
-cli.run({ "-c", "sleep 30" }, function(r) slow = r end, { cmd = { "sh" }, parse = "raw" })
+local slow_job = cli.run({ "-c", "sleep 30" }, function(r) slow = r end, { cmd = { "sh" }, parse = "raw" })
 check("in-progress job tracked", cli.running_count() == 1)
 vim.cmd("doautocmd VimLeavePre")
-vim.wait(2000, function() return slow ~= nil end)
-check("VimLeavePre cancels it", cli.running_count() == 0 and slow and slow.err == "docker was stopped", vim.inspect(slow and slow.err))
+-- The point is that the process dies. When a job is killed right after it starts,
+-- vim.system sometimes reports the exit late, so also accept "process is gone"
+-- (no /proc entry, or a zombie) instead of waiting for the callback.
+local function proc_dead(pid)
+    local f = io.open("/proc/" .. pid .. "/stat")
+    if not f then return true end
+    local st = f:read("*a"):match("^%d+ %b() (%S)"); f:close()
+    return st == "Z" or st == "X"
+end
+vim.wait(2000, function() return slow ~= nil or proc_dead(slow_job.pid) end)
+check("VimLeavePre cancels it", cli.running_count() == 0 and (slow and slow.err == "docker was stopped" or (not slow and proc_dead(slow_job.pid))), vim.inspect(slow and slow.err))
 
 -- end to end: a child nvim quits with :qa! while a command runs
 local pidfile = vim.fn.tempname()

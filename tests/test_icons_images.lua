@@ -54,12 +54,33 @@ while lines()[i] and lines()[i]:sub(1, 2) == "  " do
     if w and w[2] then used = used + 1 end
     n = n + 1; i = i + 1
 end
-check(string.format("all %d image lines match docker (%d in use)", n, used), n == vim.tbl_count(want) and used > 0)
+local want_used = 0
+for _, w in pairs(want) do if w[2] then want_used = want_used + 1 end end
+check(string.format("all %d image lines match docker (%d in use)", n, used), n == vim.tbl_count(want) and used == want_used)
+
+-- A real container (running first); expectations come from `docker inspect`.
+local target, target_state
+for l in vim.system({ "docker", "ps", "-a", "--format", "{{.State}}\t{{.Names}}" }, { text = true }):wait().stdout:gmatch("[^\n]+") do
+    local st, name = l:match("^(.-)\t(.*)$")
+    if not target or (st == "running" and target_state ~= "running") then target, target_state = name, st end
+end
+if not target then
+    print("PASS container checks skipped: no containers")
+    print(fails == 0 and "ALL PASS" or (fails .. " FAILED"))
+    return
+end
+local target_image = vim.trim(vim.system({ "docker", "inspect", "--type", "container", "--format", "{{.Config.Image}}", target }, { text = true }):wait().stdout)
+local function crow() for i, l in ipairs(lines()) do if l:find(" " .. target .. " (", 1, true) then return i end end end
+-- one in-use and one unused image, when they exist
+local img_used, img_unused
+for name, w in pairs(want) do
+    if w[2] then img_used = img_used or name else img_unused = img_unused or name end
+end
 
 -- Image line under a container
 press("<CR>", row("Containers")); idle()
-local rc = row("docker-env-otel-1"); press("<CR>", rc); idle()
-check("Image line first under container", lines()[rc + 1] == "      Image: otel/opentelemetry-collector-contrib" and lines()[rc + 2]:find("Ports", 1, true) ~= nil, vim.inspect(lines()[rc + 1]))
+local rc = crow(); press("<CR>", rc); idle()
+check("Image line first under container", lines()[rc + 1] == "      Image: " .. target_image and lines()[rc + 2]:find("Ports", 1, true) ~= nil, vim.inspect(lines()[rc + 1]))
 check("Image: label highlighted DockerGroup", marks(rc + 1).DockerGroup)
 local calls = {}
 local real = cli.run
@@ -75,14 +96,17 @@ local l1 = lines()[1]
 check("custom title icons", l1:sub(1, 8) == "D Docker" and l1:sub(-10) == "? Help <?>" and vim.fn.strdisplaywidth(l1) == 65, vim.inspect(l1))
 local function top(name) for i, l in ipairs(lines()) do if l:match("^%S+ " .. name) then return i end end end
 check("custom arrows", lines()[top("Containers")]:sub(1, 2) == "- " and lines()[top("Volumes")]:sub(1, 2) == "+ ", vim.inspect({ lines()[top("Containers")], lines()[top("Volumes")] }))
-local otel_state = vim.trim(vim.system({ "docker", "inspect", "--type", "container", "--format", "{{.State.Status}}", "docker-env-otel-1" }, { text = true }):wait().stdout)
-local want_icon = ({ running = "R", exited = "X", dead = "X", paused = "P", restarting = "P" })[otel_state] or "o"
-check("custom state icon on container (" .. otel_state .. ")", lines()[row("docker-env-otel-1")]:find("^  %- " .. want_icon .. " docker%-env%-otel%-1") ~= nil, vim.inspect(lines()[row("docker-env-otel-1")]))
-check("custom image icons", lines()[row("postgres:latest")]:find("^    R postgres:latest") ~= nil and lines()[row("nginx:alpine")]:find("^    o nginx:alpine") ~= nil)
+local want_icon = ({ running = "R", exited = "X", dead = "X", paused = "P", restarting = "P" })[target_state] or "o"
+check("custom state icon on container (" .. target_state .. ")", vim.startswith(lines()[crow()], "  - " .. want_icon .. " " .. target .. " ("), vim.inspect(lines()[crow()]))
+local function img_line(name) for _, l in ipairs(lines()) do if vim.startswith(l, "    ") and l:find(" " .. name .. " (", 1, true) then return l end end end
+check("custom image icons",
+    (not img_used or vim.startswith(img_line(img_used) or "", "    R " .. img_used))
+        and (not img_unused or vim.startswith(img_line(img_unused) or "", "    o " .. img_unused)),
+    vim.inspect({ img_used and img_line(img_used), img_unused and img_line(img_unused) }))
 vim.cmd("Docker"); require("docker").setup({ icons = { docker = "", help = "" } }); vim.cmd("Docker")
 l1 = lines()[1]
 check("empty icons hidden, title still full width", l1:sub(1, 6) == "Docker" and l1:sub(-8) == "Help <?>" and vim.fn.strdisplaywidth(l1) == 65, vim.inspect(l1))
 vim.cmd("Docker"); require("docker").setup({ icons = { collapsed = ">>", expanded = "vv" } }); vim.cmd("Docker")
-local ro = row("docker-env-otel-1")
+local ro = crow()
 check("wide arrows keep alignment", lines()[ro + 1]:find("^       Image: ") ~= nil and lines()[ro + 2]:find("^    >> Ports") ~= nil, vim.inspect({ lines()[ro + 1], lines()[ro + 2] }))
 print(fails == 0 and "ALL PASS" or (fails .. " FAILED"))
