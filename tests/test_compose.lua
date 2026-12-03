@@ -219,7 +219,7 @@ check("l opens a logs terminal", lw ~= pw and vim.bo[lb].buftype == "terminal" a
 check("l logs args", logs_args and vim.deep_equal(logs_args[1], { "docker", "compose" }) and logs_args[2] == good and logs_args[3] == "db", vim.inspect(logs_args))
 check("l buffer name", vim.api.nvim_buf_get_name(lb):find("docker-logs://compose/my-stack.yml/db", 1, true) ~= nil, vim.api.nvim_buf_get_name(lb))
 check("l shows output", table.concat(vim.api.nvim_buf_get_lines(lb, 0, -1, false), "\n"):find("hello-db", 1, true) ~= nil)
-check("l not split from the panel", vim.api.nvim_win_get_width(lw) ~= vim.api.nvim_win_get_width(pw) or vim.api.nvim_win_get_position(lw)[2] ~= vim.api.nvim_win_get_position(pw)[2])
+check("l split spans the full editor width", vim.api.nvim_win_get_position(lw)[2] == 0 and vim.api.nvim_win_get_width(lw) == vim.o.columns and vim.api.nvim_win_get_position(lw)[1] > 0, vim.api.nvim_win_get_width(lw) .. "/" .. vim.o.columns)
 vim.api.nvim_set_current_win(pw); vim.fn.search("db ("); vim.api.nvim_feedkeys("l", "x", false)
 check("l again focuses the same split", vim.api.nvim_get_current_win() == lw)
 vim.api.nvim_feedkeys("q", "x", false); vim.wait(100)

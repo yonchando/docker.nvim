@@ -177,7 +177,7 @@ Buffer-local mappings in the panel:
   x             Stop it
   r             Restart it
   d             Remove it (asks first)
-  l             Follow its logs in a split below the editor
+  l             Follow its logs in a full-width split at the bottom
   c             Toggle the output console  |docker-console|
   q             Close the panel
 
@@ -303,7 +303,7 @@ error, then the Containers list refreshes (with any expanded details).
       Stop and remove it?") and is removed with `docker rm -f`. Images are
       refreshed too, because the image may now be unused.
 
-  l   Logs. Opens a split below your editor window (not the panel) running
+  l   Logs. Opens a full-width split at the bottom of the editor running
       `docker logs -f --tail {logs.tail}` in a terminal, so new lines stream
       in. `q` in that split closes it and stops following. Pressing `l`
       again for the same container jumps to its open split. The buffer is
@@ -342,7 +342,7 @@ Mappings in the compose panel:
             images, so it times out after 5 minutes instead of 30 seconds.
             Its output (pull, build, create) streams into the console
             split |docker-console|.
-  l         Follow the service's logs: a split below your editor window
+  l         Follow the service's logs: a full-width split at the bottom
             running `docker compose -f {file} logs -f --tail {logs.tail}
             {service}` in a terminal (same as `l` in |docker-actions|).
             `q` closes it; `l` again jumps to it. Buffer name

@@ -165,18 +165,18 @@ function M.open_logs(bufname, cmd, label)
     end
 
     local height = require("docker.config").options.logs.height
+    -- Start from a normal window so :new copies its options, not the panel's.
     local base = editor_window()
     if base then
         vim.api.nvim_set_current_win(base)
-        vim.cmd("belowright " .. height .. "new")
-    else
-        -- only plugin windows are left: open the split across the top instead
-        vim.cmd("topleft " .. height .. "new")
     end
+    -- Full editor width at the very bottom, under the editor windows and the panel.
+    vim.cmd("botright " .. height .. "new")
     -- :new opens a fresh empty buffer (what a terminal job needs). Undo window
-    -- options it may have copied from the panel.
+    -- options it may have copied from a plugin window.
     vim.wo.winfixbuf = false
     vim.wo.winfixwidth = false
+    vim.wo.winfixheight = false
     vim.wo.cursorline = false
     local buf = vim.api.nvim_get_current_buf()
 

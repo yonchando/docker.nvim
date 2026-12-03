@@ -115,7 +115,7 @@ vim.wait(2000, function() return table.concat(vim.api.nvim_buf_get_lines(lb, 0, 
 local _, pw = panel.handles()
 check("logs split is a new window, not the panel", lw ~= pw and lw ~= editor and vim.api.nvim_win_get_config(lw).relative == "")
 check("logs height = config (15)", vim.api.nvim_win_get_height(lw) == 15, tostring(vim.api.nvim_win_get_height(lw)))
-check("logs below the editor window", vim.api.nvim_win_get_position(lw)[1] > vim.api.nvim_win_get_position(editor)[1] and vim.api.nvim_win_get_position(lw)[2] == vim.api.nvim_win_get_position(editor)[2])
+check("logs split spans the full editor width at the bottom", vim.api.nvim_win_get_position(lw)[2] == 0 and vim.api.nvim_win_get_width(lw) == vim.o.columns and vim.api.nvim_win_get_position(lw)[1] > 0 and vim.api.nvim_win_get_position(lw)[1] > vim.api.nvim_win_get_position(editor)[1], vim.api.nvim_win_get_width(lw) .. "/" .. vim.o.columns)
 check("logs shows output", table.concat(vim.api.nvim_buf_get_lines(lb, 0, -1, false), "\n"):find("hello-logs", 1, true) ~= nil)
 check("buffer name + filetype", vim.api.nvim_buf_get_name(lb):find("docker-logs://web", 1, true) ~= nil and vim.bo[lb].filetype == "docker-logs" and vim.bo[lb].buftype == "terminal")
 local job = vim.b[lb].terminal_job_id
