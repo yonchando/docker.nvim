@@ -66,7 +66,7 @@ check("float focused", vim.bo[vim.api.nvim_win_get_buf(fw)].filetype == "docker-
 local hl = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(fw), 0, -1, false)
 for _, x in ipairs(hl) do print("    |" .. x .. "|") end
 local joined = table.concat(hl, "\n")
-check("lists <CR> / o, R, ?, q (+ actions)", #hl == 10 and joined:find("<CR> / o  Expand / collapse", 1, true) and joined:find("Refresh section", 1, true)
+check("lists <CR> / o, R, ?, q (+ actions)", #hl == 11 and joined:find("<CR> / o  Expand / collapse", 1, true) and joined:find("Refresh section", 1, true)
     and joined:find("Show this help", 1, true) and joined:find("Close panel", 1, true) and joined:find("Container logs", 1, true))
 check("float fits in panel", vim.api.nvim_win_get_width(fw) <= 40 - 4)
 for _, key in ipairs({ "?", "q", "<Esc>" }) do

@@ -16,7 +16,7 @@ local acts, lists, delay, fail_next = {}, {}, 0, nil
 local acts_opts
 cli.run = function(args, cb, opts)
     local verb = args[1]
-    local list = ({ ps = true, images = true, volume = true, network = true, inspect = true })[verb]
+    local list = ({ ps = true, images = true, volume = true, network = true, inspect = true })[verb] and args[2] ~= "prune"
     table.insert(list and lists or acts, table.concat(args, " "))
     if not list then acts_opts = opts end
     local result
@@ -24,6 +24,7 @@ cli.run = function(args, cb, opts)
     elseif verb == "inspect" then result = { ok = true, items = { { Config = { Image = "nginx" } } } }
     elseif list then result = { ok = true, items = {} }
     elseif fail_next then result = { ok = false, items = {}, err = fail_next }; fail_next = nil
+    elseif args[2] == "prune" then result = { ok = true, items = {}, stdout = "Deleted: x\nTotal reclaimed space: 1.5MB\n" }
     else result = { ok = true, items = {} } end
     vim.defer_fn(function() cb(result) end, list and 0 or delay)
     return { kill = function() end }
@@ -98,14 +99,39 @@ delay = 0
 fail_next = "Error response from daemon: boom"; act("s", "db")
 check("error notified at ERROR", notes[1] and notes[1][1] == "docker.nvim: start db failed: Error response from daemon: boom" and notes[1][2] == vim.log.levels.ERROR, vim.inspect(notes))
 
+-- prune (p) on the section under the cursor. web is expanded, so its Volumes/Networks
+-- groups come first: the section headers are the last match.
+local function last_row(pat) local f; for i, l in ipairs(lines()) do if l:find(pat, 1, true) then f = i end end; return f end
+local function pact(name) acts, lists, notes = {}, {}, {}; press("p", last_row(name)); idle() end
+answer = 1; act("p", "Containers")
+check("p on Containers -> container prune -f", vim.deep_equal(acts, { "container prune -f" }) and notes[1][1] == "CONFIRM Remove all unused containers (docker container prune)?", vim.inspect({ acts, notes[1] }))
+check("  reloads containers + images", vim.tbl_contains(lists, "ps -a --format {{json .}}") and vim.tbl_contains(lists, "images --format {{json .}}"), vim.inspect(lists))
+check("  notifies reclaimed space", notes[2] and notes[2][1] == "docker.nvim: pruned unused containers (reclaimed 1.5MB)" and notes[2][2] == vim.log.levels.INFO, vim.inspect(notes))
+local cl = require("docker.ui.console").lines()
+local logged = false
+for _, l in ipairs(cl) do if l.text:find("$ docker container prune", 1, true) then logged = true end end
+check("  logged to console", logged, vim.inspect(cl))
+act("p", "db"); check("p on a container line -> container prune", vim.deep_equal(acts, { "container prune -f" }), vim.inspect(acts))
+act("p", "Images"); check("p on Images -> image prune -f", vim.deep_equal(acts, { "image prune -f" }) and vim.tbl_contains(lists, "images --format {{json .}}"), vim.inspect({ acts, lists }))
+pact("Volumes"); check("p on Volumes -> volume prune -f", vim.deep_equal(acts, { "volume prune -f" }) and vim.tbl_contains(lists, "volume ls --format {{json .}}"), vim.inspect({ acts, lists }))
+pact("Networks"); check("p on Networks -> network prune -f", vim.deep_equal(acts, { "network prune -f" }) and vim.tbl_contains(lists, "network ls --format {{json .}}"), vim.inspect({ acts, lists }))
+answer = 2; pact("Volumes"); check("p + No -> nothing", #acts == 0); answer = 1
+act("p", "Docker"); check("p on the title -> warn, nothing", #acts == 0 and notes[1] and notes[1][1] == "docker.nvim: no section under the cursor" and notes[1][2] == vim.log.levels.WARN, vim.inspect(notes))
+delay = 300; acts = {}
+press("p", last_row("Networks")); press("p", last_row("Networks"))
+check("second prune while busy is ignored", vim.deep_equal(acts, { "network prune -f" }), vim.inspect(acts))
+check("  spinner on the header", tree.is_loading("section:networks"))
+idle(); vim.wait(400, function() return not actions.is_busy("prune:networks") end, 10); idle(); delay = 0
+check("  spinner gone after", not tree.is_loading("section:networks"))
+
 -- help lists the keys
 press("?", row("web"))
 local help = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"); vim.api.nvim_feedkeys("q", "x", false)
 local all = true
-for _, d in ipairs({ "Start container", "Stop container", "Restart container", "Remove container", "Container logs" }) do
+for _, d in ipairs({ "Start container", "Stop container", "Restart container", "Remove container", "Container logs", "Prune section" }) do
     if not help:find(d, 1, true) then all = false end
 end
-check("? help lists the 5 action keys", all, help)
+check("? help lists the 6 action keys", all, help)
 
 -- logs, with a fake command
 actions._logs_cmd = function() return { "sh", "-c", "echo hello-logs; sleep 30" } end

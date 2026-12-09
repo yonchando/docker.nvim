@@ -178,6 +178,8 @@ Buffer-local mappings in the panel:
   r             Restart it
   d             Remove it (asks first)
   l             Follow its logs in a full-width split at the bottom
+  p             Prune the section under the cursor (asks first)
+                |docker-prune|
   c             Toggle the output console  |docker-console|
   q             Close the panel
 
@@ -309,6 +311,17 @@ error, then the Containers list refreshes (with any expanded details).
       in. `q` in that split closes it and stops following. Pressing `l`
       again for the same container jumps to its open split. The buffer is
       named `docker-logs://<name>` with 'filetype' `docker-logs`.
+
+                                                              *docker-prune*
+  p   Prune. Works on any line of a section (header, item, detail line) and
+      asks for confirmation first. Uses Docker's own defaults:
+        Containers   `docker container prune -f` (all stopped containers)
+        Images       `docker image prune -f` (dangling images only)
+        Volumes      `docker volume prune -f` (unused anonymous volumes)
+        Networks     `docker network prune -f` (unused custom networks)
+      The output streams to the console |docker-console|, a message reports
+      the reclaimed space, then the section reloads (Containers also reloads
+      Images). The header shows a spinner while it runs.
 
 ==============================================================================
 12. DOCKER COMPOSE                                            *docker-compose*

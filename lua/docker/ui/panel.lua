@@ -168,6 +168,13 @@ local KEYMAPS = {
         end,
     },
     {
+        keys = { "p" },
+        desc = "Prune section (asks first)",
+        fn = function()
+            require("docker.actions").prune()
+        end,
+    },
+    {
         keys = { "l" },
         desc = "Container logs",
         fn = function()

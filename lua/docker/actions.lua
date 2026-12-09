@@ -34,7 +34,9 @@ end
 ---@param done_msg string e.g. "stopped"
 ---@param refresh string[] Section ids to reload afterwards (if loaded or containers)
 ---@param console? boolean Stream the output to the bottom console split
-local function run(target, args, done_msg, refresh, console)
+---@param label? string Command text for the console/errors (default `docker <verb> <name>`)
+---@param on_ok? fun(result: docker.CliResult): string|nil Success message (default `<done_msg> <name>`)
+local function run(target, args, done_msg, refresh, console, label, on_ok)
     if state.busy[target.id] then
         return
     end
@@ -42,16 +44,17 @@ local function run(target, args, done_msg, refresh, console)
     local tree = require("docker.ui.tree")
     local panel = require("docker.ui.panel")
     tree.set_loading(target.node_id, true)
-    local task = console and require("docker.ui.console").begin("docker " .. args[1] .. " " .. target.name) or nil
+    label = label or ("docker " .. args[1] .. " " .. target.name)
+    local task = console and require("docker.ui.console").begin(label) or nil
     require("docker.cli").run(args, function(result)
         state.busy[target.id] = nil
         if task then
             task.finish(result)
         end
         if result.ok then
-            notify(done_msg .. " " .. target.name)
+            notify(on_ok and on_ok(result) or (done_msg .. " " .. target.name))
         else
-            notify(args[1] .. " " .. target.name .. " failed: " .. (result.err or "unknown error"), vim.log.levels.ERROR)
+            notify((label:gsub("^docker ", "")) .. " failed: " .. (result.err or "unknown error"), vim.log.levels.ERROR)
         end
         if not panel.is_open() then
             return -- panel closed: it reloads on the next open
@@ -107,6 +110,40 @@ function M.remove()
     local args = running and { "rm", "-f", t.id } or { "rm", t.id }
     -- Images: a removed container can leave its image unused.
     run(t, args, "removed", { "containers", "images" })
+end
+
+---Section id → `docker <kind> prune` kind, and the sections to reload afterwards.
+---Docker defaults only: images = dangling, volumes = anonymous unused.
+local PRUNE = {
+    containers = { kind = "container", refresh = { "containers", "images" } },
+    images = { kind = "image", refresh = { "images" } },
+    volumes = { kind = "volume", refresh = { "volumes" } },
+    networks = { kind = "network", refresh = { "networks" } },
+}
+
+---Prune the resource type of the section under the cursor (any line in it),
+---after a y/N confirmation. Output streams to the console.
+function M.prune()
+    local section_id = require("docker.ui.tree").section_under_cursor()
+    local spec = section_id and PRUNE[section_id]
+    if not spec then
+        notify("no section under the cursor", vim.log.levels.WARN)
+        return
+    end
+    local busy_id = "prune:" .. section_id
+    if state.busy[busy_id] then
+        return
+    end
+    local cmd = "docker " .. spec.kind .. " prune"
+    if vim.fn.confirm(string.format("Remove all unused %s (%s)?", section_id, cmd), "&Yes\n&No", 2) ~= 1 then
+        return
+    end
+    local target = { id = busy_id, name = section_id, node_id = "section:" .. section_id }
+    run(target, { spec.kind, "prune", "-f" }, "pruned", spec.refresh, true, cmd, function(result)
+        local msg = "pruned unused " .. section_id
+        local reclaimed = (result.stdout or ""):match("Total reclaimed space:%s*([^\r\n]+)")
+        return reclaimed and (msg .. " (reclaimed " .. reclaimed .. ")") or msg
+    end)
 end
 
 ---Command for the logs terminal. A test hook can replace it.

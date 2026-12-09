@@ -591,6 +591,13 @@ function M.container_under_cursor()
     }
 end
 
+---Section id of the line under the cursor (header or any line in it); nil on the title.
+---@return string|nil
+function M.section_under_cursor()
+    local node = node_under_cursor()
+    return node and node.section or nil
+end
+
 ---Expand/collapse the node under the cursor. A section loads on its first expand;
 ---later expands reuse the cache (refresh with `R`).
 function M.toggle_node()

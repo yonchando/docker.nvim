@@ -114,6 +114,7 @@ Lists (`sections`, `spinner.frames`) replace the defaults instead of merging, e.
 | `s` / `x` / `r` | Start (skipped when already running) / stop / restart the container under the cursor |
 | `d` | Remove the container (asks first; running ones are force-removed) |
 | `l` | Follow the container's logs in a split (`q` closes it) |
+| `p` | Prune the section under the cursor: stopped containers, dangling images, unused anonymous volumes or unused networks (asks first) |
 | `c` | Toggle the docker-console output split (`q` closes it, `<C-c>` cancels the running command) |
 | `:DockerConsole` | Toggle the docker-console split from anywhere |
 | `q` | Close the panel |
