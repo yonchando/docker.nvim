@@ -12,6 +12,8 @@ local calls = {}
 local ps_out = ""
 local up_result = { ok = true }
 local up_hold = false -- `up` never finishes until killed
+local down_result = { ok = true }
+local down_hold = false
 cli.run = function(args, cb, opts)
     table.insert(calls, { args = args, opts = opts })
     local file = args[2]
@@ -28,6 +30,18 @@ cli.run = function(args, cb, opts)
         end
     elseif verb == "ps" then
         result = { ok = true, stdout = ps_out }
+    elseif verb == "down" and down_hold then
+        local killed = false
+        return { kill = function()
+            if killed then return end
+            killed = true
+            vim.schedule(function() cb({ ok = false, items = {}, err = "docker was stopped", code = 143 }) end)
+        end }
+    elseif verb == "down" then
+        result = down_result
+        if opts and opts.on_output then
+            vim.schedule(function() opts.on_output("Container " .. args[#args] .. "  Removed") end)
+        end
     elseif verb == "up" and up_hold then
         local killed = false
         return { kill = function()
@@ -172,6 +186,13 @@ local console_text = table.concat(vim.tbl_map(function(l) return l.text end, req
 check("up opens the console", require("docker.ui.console").is_open())
 check("up output in console", console_text:find("$ compose up -d db\nContainer db  Started\n✓ done", 1, true) ~= nil, console_text)
 check("status reloaded after up", vim.tbl_contains(vim.tbl_map(function(c) return c.args[3] end, calls), "ps") and table.concat(lines(), "\n"):find("db (Up 1 second)", 1, true) ~= nil)
+calls = {}; notes = {}
+local nconsole = #require("docker.ui.console").lines()
+vim.fn.search("db ("); vim.api.nvim_feedkeys("s", "x", false); settle()
+check("s on running service -> no up", #calls == 0 and #require("docker.ui.console").lines() == nconsole, vim.inspect(calls))
+check("s on running service notifies INFO", notes[#notes] and notes[#notes].level == vim.log.levels.INFO and last_note():find("db is already running", 1, true) ~= nil, last_note())
+ps_out = '{"Service":"web","State":"exited","Status":"Exited (0)"}\n{"Service":"db","State":"exited","Status":"Exited (0)"}\n'
+vim.api.nvim_feedkeys("R", "x", false); settle()
 up_result = { ok = false, err = "pull access denied" }
 vim.fn.search("web ("); vim.api.nvim_feedkeys("s", "x", false); settle()
 check("up failure in console", require("docker.ui.console").lines()[#require("docker.ui.console").lines()].text == "✗ pull access denied")
@@ -199,8 +220,45 @@ check("cancel notifies WARN", notes[#notes] and notes[#notes].level == vim.log.l
 local cl = require("docker.ui.console").lines()
 check("console shows cancelled", cl[#cl].text == "✗ cancelled" and cl[#cl - 1].text:find("^C cancelling", 1, true) ~= nil, vim.inspect(cl[#cl]))
 vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<C-c>", true, false, true), "x", false)
-check("<C-c> with nothing running warns", last_note():find("no `up` running for db", 1, true) ~= nil, last_note())
+check("<C-c> with nothing running warns", last_note():find("nothing running for db", 1, true) ~= nil, last_note())
 up_hold = false
+up_result = { ok = true }
+
+-- r = restart: down, then up -d
+local cw = select(2, panel.handles()); vim.api.nvim_set_current_win(cw)
+vim.api.nvim_win_set_cursor(cw, { tree.FIRST_LINE, 0 }); notes = {}
+vim.api.nvim_feedkeys("r", "x", false)
+check("r on header warns", last_note():find("no service", 1, true) ~= nil, last_note())
+vim.fn.search("db ("); calls = {}; notes = {}
+vim.api.nvim_feedkeys("r", "x", false)
+check("r spinner + busy", tree.is_loading("services:db") and tree.is_busy("db"))
+vim.api.nvim_feedkeys("r", "x", false)
+check("second r while busy is ignored", #calls == 1 and last_note():find("already restarting", 1, true) ~= nil, last_note())
+vim.api.nvim_feedkeys("s", "x", false)
+check("s while restarting is ignored", #calls == 1)
+settle()
+check("r runs down then up", calls[1] and vim.deep_equal(calls[1].args, { "-f", good, "down", "db" })
+    and calls[2] and vim.deep_equal(calls[2].args, { "-f", good, "up", "-d", "db" }), vim.inspect(calls[2]))
+check("r steps raw + long timeout", calls[1].opts.parse == "raw" and calls[2].opts.timeout == tree.UP_TIMEOUT)
+check("r done: not busy, info", not tree.is_busy("db") and not tree.is_loading("services:db")
+    and last_note():find("db restarted", 1, true) ~= nil, last_note())
+console_text = table.concat(vim.tbl_map(function(l) return l.text end, require("docker.ui.console").lines()), "\n")
+check("r output in console", console_text:find("$ compose down db && up -d db\nContainer db  Removed\nContainer db  Started\n✓ done", 1, true) ~= nil, console_text)
+check("r reloads status", vim.tbl_contains(vim.tbl_map(function(c) return c.args[3] end, calls), "ps"))
+down_result = { ok = false, err = "no such service" }
+calls = {}
+vim.fn.search("db ("); vim.api.nvim_feedkeys("r", "x", false); settle()
+local verbs_r = vim.tbl_map(function(c) return c.args[3] end, calls)
+check("failed down skips up", vim.tbl_contains(verbs_r, "down") and not vim.tbl_contains(verbs_r, "up"), vim.inspect(verbs_r))
+check("failed down notifies error", notes[#notes].level == vim.log.levels.ERROR and last_note():find("no such service", 1, true) ~= nil, last_note())
+down_result = { ok = true }; down_hold = true; calls = {}; notes = {}
+vim.fn.search("db ("); vim.api.nvim_feedkeys("r", "x", false); settle()
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<C-c>", true, false, true), "x", false); settle()
+verbs_r = vim.tbl_map(function(c) return c.args[3] end, calls)
+check("<C-c> cancels restart, no up", not tree.is_busy("db") and not vim.tbl_contains(verbs_r, "up"), vim.inspect(verbs_r))
+check("restart cancel notifies WARN", last_note():find("restart cancelled", 1, true) ~= nil, last_note())
+check("console has no running task", require("docker.ui.console").running_count() == 0)
+down_hold = false
 
 -- l = follow the service's logs in a terminal split
 check("_logs_cmd builds compose logs -f", vim.deep_equal(tree._logs_cmd({ "docker", "compose" }, "/x/c.yml", "db"),

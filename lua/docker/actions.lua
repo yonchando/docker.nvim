@@ -64,11 +64,17 @@ local function run(target, args, done_msg, refresh, console)
     end, { parse = "raw", on_output = task and task.write or nil })
 end
 
+---`docker start`; a container that is already running is left alone (INFO only).
 function M.start()
     local t = M.target()
-    if t then
-        run(t, { "start", t.id }, "started", { "containers" }, true)
+    if not t then
+        return
     end
+    if t.state == "running" then
+        notify(t.name .. " is already running")
+        return
+    end
+    run(t, { "start", t.id }, "started", { "containers" }, true)
 end
 
 function M.stop()

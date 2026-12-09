@@ -34,7 +34,7 @@ A Neovim side panel for browsing Docker **containers**, **images**, **volumes** 
 - Start, stop, restart and remove containers, and follow their logs in a split
 - Start / restart and `compose up` stream their output into a bottom **docker-console** split (`c` / `:DockerConsole` toggles it, `<C-c>` cancels); a running command keeps its spinner when you close and reopen a panel, and quitting Neovim cancels commands still in progress
 - `?` shows the keymaps
-- `:DockerCompose` opens a **Docker-Compose** panel for the compose file in the current buffer (any name; validated with `docker compose config`): its **Services** with state, and `s` runs `docker compose up -d <service>`
+- `:DockerCompose` opens a **Docker-Compose** panel for the compose file in the current buffer (any name; validated with `docker compose config`): its **Services** with state, `s` runs `docker compose up -d <service>` (skipped when it is already running), `r` restarts it (`down` then `up -d`)
 
 ## Requirements
 
@@ -111,7 +111,7 @@ Lists (`sections`, `spinner.frames`) replace the defaults instead of merging, e.
 | `<CR>` / `o` | Expand or collapse the node |
 | `R` | Refresh the container (on its lines) or the section under the cursor |
 | `?` | Show keymaps in a float (`q` / `<Esc>` / `?` closes) |
-| `s` / `x` / `r` | Start / stop / restart the container under the cursor |
+| `s` / `x` / `r` | Start (skipped when already running) / stop / restart the container under the cursor |
 | `d` | Remove the container (asks first; running ones are force-removed) |
 | `l` | Follow the container's logs in a split (`q` closes it) |
 | `c` | Toggle the docker-console output split (`q` closes it, `<C-c>` cancels the running command) |
@@ -124,10 +124,11 @@ Compose panel (`:DockerCompose` from a saved compose file):
 | --- | --- |
 | `:DockerCompose` | Toggle the panel (from another compose file: switch to it) |
 | `l` | Follow the service's logs (`docker compose logs -f`) in a split (`q` closes it) |
-| `<C-c>` | Cancel the running `up` of the service under the cursor |
+| `<C-c>` | Cancel the running `up` / restart of the service under the cursor |
 | `<CR>` / `o` | Expand or collapse Services |
 | `R` | Reload services and their state |
 | `s` | `docker compose up -d` the service under the cursor (output in the console) |
+| `r` | Restart it: `docker compose down <service>`, then `up -d` |
 | `c` | Toggle the docker-console output split |
 | `?` / `q` | Keymaps / close |
 

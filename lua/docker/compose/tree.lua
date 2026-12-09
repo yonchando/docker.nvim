@@ -39,7 +39,7 @@ local state = {
     jobs = {},
     ---Services with a running `up`, so a second `s` waits for the first. Kept
     ---across panel close/reopen (the spinner is restored) until `up` finishes.
-    ---@type table<string, { file: string, task: docker.ConsoleTask }>
+    ---@type table<string, { file: string, task: docker.ConsoleTask, action: string }>
     busy = {},
 }
 
@@ -462,36 +462,56 @@ function M._up_args(file, service)
     return { "-f", file, "up", "-d", service }
 end
 
----Timeout for `up`: it may pull or build images first.
+---Arguments (after the compose command) for `down` of one service (a test hook).
+---@param file string
+---@param service string
+---@return string[]
+function M._down_args(file, service)
+    return { "-f", file, "down", service }
+end
+
+---Timeout for each `up`/`down` step: `up` may pull or build images first.
 M.UP_TIMEOUT = 300000
 
----`docker compose up -d <service>` for the service under the cursor (`s`).
----Its output streams to the console split; `<C-c>` cancels it.
-function M.up()
+---@class docker.ComposeAction
+---@field name string "up" or "restart" (busy marker, cancel message)
+---@field title string Console header, e.g. "compose up -d web"
+---@field ok_msg string Info on success
+---@field steps string[][] Compose args per step, run in order; a failing step stops the rest
+
+---Run `action` on the service under the cursor: one console task for all steps,
+---a spinner on the service line, and a `busy` guard that survives panel reopen.
+---@param action fun(file: string, service: string): docker.ComposeAction
+local function run_steps(action)
     local service = M.service_under_cursor()
     local file = state.file
     if not service or not file then
         vim.notify("docker.nvim: no service under the cursor", vim.log.levels.WARN)
         return
     end
-    if state.busy[service] then
-        vim.notify("docker.nvim: " .. service .. " is already starting", vim.log.levels.WARN)
+    local current = state.busy[service]
+    if current then
+        local doing = current.action == "restart" and "restarting" or "starting"
+        vim.notify("docker.nvim: " .. service .. " is already " .. doing, vim.log.levels.WARN)
         return
     end
+    local spec = action(file, service)
     local node_id = HEADER_ID .. ":" .. service
-    local task = require("docker.ui.console").begin("compose up -d " .. service)
-    local busy = { file = file, task = task }
+    local task = require("docker.ui.console").begin(spec.title)
+    local busy = { file = file, task = task, action = spec.name }
     state.busy[service] = busy
     M.set_loading(node_id, true)
-    local job = require("docker.compose.cmd").run(M._up_args(file, service), function(result)
+    local compose = require("docker.compose.cmd")
+
+    local function finish(result)
         if state.busy[service] == busy then
             state.busy[service] = nil
         end
         task.finish(result)
         if task.cancelled then
-            vim.notify("docker.nvim: " .. service .. ": up cancelled", vim.log.levels.WARN)
+            vim.notify("docker.nvim: " .. service .. ": " .. spec.name .. " cancelled", vim.log.levels.WARN)
         elseif result.ok then
-            vim.notify("docker.nvim: " .. service .. " is up", vim.log.levels.INFO)
+            vim.notify("docker.nvim: " .. service .. " " .. spec.ok_msg, vim.log.levels.INFO)
         else
             vim.notify("docker.nvim: " .. service .. ": " .. (result.err or "failed"), vim.log.levels.ERROR)
         end
@@ -499,8 +519,52 @@ function M.up()
             M.set_loading(node_id, false)
             M.load(false)
         end
-    end, { parse = "raw", timeout = M.UP_TIMEOUT, on_output = task.write })
-    task.set_job(job)
+    end
+
+    local function step(i)
+        local job = compose.run(spec.steps[i], function(result)
+            if result.ok and not task.cancelled and i < #spec.steps then
+                step(i + 1)
+            else
+                finish(result)
+            end
+        end, { parse = "raw", timeout = M.UP_TIMEOUT, on_output = task.write })
+        task.set_job(job)
+    end
+    step(1)
+end
+
+---`docker compose up -d <service>` for the service under the cursor (`s`).
+---Its output streams to the console split; `<C-c>` cancels it. A service that is
+---already running (per the last `ps`) is left alone (INFO only).
+function M.up()
+    local service = M.service_under_cursor()
+    local st = service and state.status[service]
+    if st and st.State == "running" and not state.busy[service] then
+        vim.notify("docker.nvim: " .. service .. " is already running", vim.log.levels.INFO)
+        return
+    end
+    run_steps(function(file, service)
+        return {
+            name = "up",
+            title = "compose up -d " .. service,
+            ok_msg = "is up",
+            steps = { M._up_args(file, service) },
+        }
+    end)
+end
+
+---`docker compose down <service>`, then `up -d <service>` (`r`): recreate the
+---service. `up` is skipped when `down` fails or is cancelled.
+function M.restart()
+    run_steps(function(file, service)
+        return {
+            name = "restart",
+            title = "compose down " .. service .. " && up -d " .. service,
+            ok_msg = "restarted",
+            steps = { M._down_args(file, service), M._up_args(file, service) },
+        }
+    end)
 end
 
 ---Command for a service's logs terminal (a test hook can replace it).
@@ -531,7 +595,7 @@ function M.logs()
     require("docker.actions").open_logs(bufname, M._logs_cmd(cmd, file, service), service)
 end
 
----Cancel the running `up` of the service under the cursor (`<C-c>`).
+---Cancel the running `up`/restart of the service under the cursor (`<C-c>`).
 function M.cancel()
     local service = M.service_under_cursor()
     if not service then
@@ -540,7 +604,7 @@ function M.cancel()
     end
     local busy = state.busy[service]
     if not busy or busy.file ~= state.file or not busy.task.cancel() then
-        vim.notify("docker.nvim: no `up` running for " .. service, vim.log.levels.WARN)
+        vim.notify("docker.nvim: nothing running for " .. service, vim.log.levels.WARN)
     end
 end
 

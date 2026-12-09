@@ -297,6 +297,7 @@ While an action runs, the container line shows a spinner and further
 actions on that container are ignored. Start and restart also stream their
 output to the console split |docker-console|. A message reports success or the
 error, then the Containers list refreshes (with any expanded details).
+`s` on a container that is already running only says so; nothing runs.
 
   d   Remove. Asks for confirmation first. A stopped container is removed
       with `docker rm`. A running one gets a different prompt ("is running.
@@ -341,13 +342,19 @@ Mappings in the compose panel:
             or the error, then the states refresh. `up` may pull or build
             images, so it times out after 5 minutes instead of 30 seconds.
             Its output (pull, build, create) streams into the console
-            split |docker-console|.
+            split |docker-console|. On a service that is already running
+            it only says so; nothing runs.
+  r         Restart the service under the cursor: `docker compose -f {file}
+            down {service}`, then `up -d {service}`. Same spinner, console
+            output and 5-minute timeout (per step) as `s`; `up` is skipped
+            when `down` fails or is cancelled. `down {service}` needs
+            Compose v2.20 or later.
   l         Follow the service's logs: a full-width split at the bottom
             running `docker compose -f {file} logs -f --tail {logs.tail}
             {service}` in a terminal (same as `l` in |docker-actions|).
             `q` closes it; `l` again jumps to it. Buffer name
             `docker-logs://compose/{file name}/{service}`.
-  <C-c>     Cancel the running `up` of the service under the cursor
+  <C-c>     Cancel the running `up` / restart of the service under the cursor
   c         Toggle the console split
   ?         Show the keymaps
   q         Close the panel

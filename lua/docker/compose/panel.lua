@@ -131,6 +131,13 @@ local KEYMAPS = {
         end,
     },
     {
+        keys = { "r" },
+        desc = "Restart service (compose down, then up -d)",
+        fn = function()
+            require("docker.compose.tree").restart()
+        end,
+    },
+    {
         keys = { "l" },
         desc = "Service logs (docker compose logs -f)",
         fn = function()
@@ -139,7 +146,7 @@ local KEYMAPS = {
     },
     {
         keys = { "<C-c>" },
-        desc = "Cancel the service's running up",
+        desc = "Cancel the service's running up / restart",
         fn = function()
             require("docker.compose.tree").cancel()
         end,

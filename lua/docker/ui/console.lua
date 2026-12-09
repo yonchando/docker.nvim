@@ -279,7 +279,8 @@ function M.begin(title)
         end,
         set_job = function(job)
             task.job = job
-            if job then
+            -- A multi-step task (compose restart = down, then up) attaches each step's job.
+            if job and not vim.tbl_contains(state.running, task) then
                 table.insert(state.running, task)
             end
         end,
