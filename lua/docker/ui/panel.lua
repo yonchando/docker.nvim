@@ -118,9 +118,10 @@ local function attach(split)
 end
 
 ---@class docker.Keymap
----@field keys string[] Normal-mode keys
+---@field keys string[] Keys
 ---@field desc string Shown in the `?` help float
 ---@field fn fun()
+---@field modes? string[] Modes to map (default { "n" }; "x" = visual selection)
 
 ---Panel keymaps: the single source for both the mappings and the `?` help float.
 ---@type docker.Keymap[]
@@ -141,28 +142,32 @@ local KEYMAPS = {
     },
     {
         keys = { "s" },
-        desc = "Start container",
+        desc = "Start container(s) (visual: selection)",
+        modes = { "n", "x" },
         fn = function()
             require("docker.actions").start()
         end,
     },
     {
         keys = { "x" },
-        desc = "Stop container",
+        desc = "Stop container(s) (visual: selection)",
+        modes = { "n", "x" },
         fn = function()
             require("docker.actions").stop()
         end,
     },
     {
         keys = { "r" },
-        desc = "Restart container",
+        desc = "Restart container(s) (visual: selection)",
+        modes = { "n", "x" },
         fn = function()
             require("docker.actions").restart()
         end,
     },
     {
         keys = { "d" },
-        desc = "Remove container",
+        desc = "Remove container(s) (visual: selection)",
+        modes = { "n", "x" },
         fn = function()
             require("docker.actions").remove()
         end,
@@ -213,7 +218,9 @@ end
 local function set_keymaps(split)
     local opts = { noremap = true, nowait = true }
     for _, km in ipairs(KEYMAPS) do
-        split:map("n", km.keys, km.fn, opts)
+        for _, mode in ipairs(km.modes or { "n" }) do
+            split:map(mode, km.keys, km.fn, opts)
+        end
     end
 end
 

@@ -293,6 +293,13 @@ Example: >lua
 These keys act on the container under the cursor: its own line or any line
 under it (Image, Ports, Env, ...). Elsewhere they warn and do nothing.
 
+`s`, `x`, `r` and `d` also work in Visual mode (|v|, |V|): they act on every
+container with a line in the selection (headers and other lines are skipped).
+Each container gets its own spinner, console task and error message;
+successes are reported in one message ("started db, cache") and the lists
+refresh once, after the last one finishes. `d` asks one confirmation for all
+of them.
+
   s   `docker start`      x   `docker stop`      r   `docker restart`
 
 While an action runs, the container line shows a spinner and further

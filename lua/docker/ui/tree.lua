@@ -575,9 +575,9 @@ end
 
 ---The container under the cursor: its own line or any line under it (Image,
 ---groups, detail lines, error). Nil elsewhere.
+---@param node docker.TreeNode|nil
 ---@return docker.ContainerTarget|nil
-function M.container_under_cursor()
-    local node = node_under_cursor()
+local function target_of(node)
     if not node or not node.container or not state.tree then
         return nil
     end
@@ -589,6 +589,31 @@ function M.container_under_cursor()
         state = data.State,
         node_id = item and item.id or node.id,
     }
+end
+
+---@return docker.ContainerTarget|nil
+function M.container_under_cursor()
+    return target_of(node_under_cursor())
+end
+
+---Every container with a line in [first, last] (its own line or any line under
+---it), once each, in panel order.
+---@param first integer
+---@param last integer
+---@return docker.ContainerTarget[]
+function M.containers_in_range(first, last)
+    local targets, seen = {}, {}
+    if not state.tree then
+        return targets
+    end
+    for lnum = first, last do
+        local t = target_of(state.tree:get_node(lnum) --[[@as docker.TreeNode|nil]])
+        if t and not seen[t.id] then
+            seen[t.id] = true
+            table.insert(targets, t)
+        end
+    end
+    return targets
 end
 
 ---Section id of the line under the cursor (header or any line in it); nil on the title.

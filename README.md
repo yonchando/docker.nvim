@@ -111,8 +111,8 @@ Lists (`sections`, `spinner.frames`) replace the defaults instead of merging, e.
 | `<CR>` / `o` | Expand or collapse the node |
 | `R` | Refresh the container (on its lines) or the section under the cursor |
 | `?` | Show keymaps in a float (`q` / `<Esc>` / `?` closes) |
-| `s` / `x` / `r` | Start (skipped when already running) / stop / restart the container under the cursor |
-| `d` | Remove the container (asks first; running ones are force-removed) |
+| `s` / `x` / `r` | Start (skipped when already running) / stop / restart the container under the cursor, or every container in a visual selection |
+| `d` | Remove the container(s) under the cursor or in the visual selection (asks once; running ones are force-removed) |
 | `l` | Follow the container's logs in a split (`q` closes it) |
 | `p` | Prune the section under the cursor: stopped containers, dangling images, unused anonymous volumes or unused networks (asks first) |
 | `c` | Toggle the docker-console output split (`q` closes it, `<C-c>` cancels the running command) |
