@@ -32,6 +32,7 @@ A Neovim side panel for browsing Docker **containers**, **images**, **volumes** 
 - Results are cached; `R` refreshes the section or container under the cursor
 - Errors (daemon down, permission denied, …) show inline under the header
 - Start, stop, restart and remove containers, follow their logs in a split, and open a shell in them
+- Remove images
 - Start / restart and `compose up` stream their output into a bottom **docker-console** split (`c` / `:DockerConsole` toggles it, `<C-c>` cancels); a running command keeps its spinner when you close and reopen a panel, and quitting Neovim cancels commands still in progress
 - `?` shows the keymaps
 - `:DockerCompose` opens a **Docker-Compose** panel for the compose file in the current buffer (any name; validated with `docker compose config`): its **Services** with state, `s` runs `docker compose up -d <service>` (skipped when it is already running), `r` restarts it (`down` then `up -d`)
@@ -113,7 +114,7 @@ Lists (`sections`, `spinner.frames`) replace the defaults instead of merging, e.
 | `R` | Refresh the container (on its lines) or the section under the cursor |
 | `?` | Show keymaps in a float (`q` / `<Esc>` / `?` closes) |
 | `s` / `x` / `r` | Start (skipped when already running) / stop / restart the container under the cursor, or every container in a visual selection |
-| `d` | Remove the container(s) under the cursor or in the visual selection (asks once; running ones are force-removed) |
+| `d` | Remove the container(s) or image(s) under the cursor or in the visual selection (asks once; running containers are force-removed, images in use are not; a selection with both removes only the containers) |
 | `l` | Follow the container's logs in a split (`q` closes it) |
 | `T` | Open a shell (`docker exec -it … sh`) in the running container, in a bottom split (`exit` closes it, or `<C-\><C-n>` then `q`) |
 | `p` | Prune the section under the cursor: stopped containers, dangling images, unused anonymous volumes or unused networks (asks first) |

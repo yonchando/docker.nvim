@@ -5,7 +5,8 @@
 #   tests/run.sh config spinner   run only tests/test_config.lua and tests/test_spinner.lua
 #   tests/run.sh --actions        also run test_actions_docker.lua, which creates, starts,
 #                                 stops and removes a throwaway container `docker-nvim-test`
-#                                 (from nginx:alpine). It never touches other containers.
+#                                 (from nginx:alpine), and removes a throwaway tag
+#                                 `docker-nvim-test:rmi`. It never touches anything else.
 #
 # nui.nvim is found via $NUI, or the usual lazy.nvim / vim.pack / packer locations.
 # Each test prints PASS/FAIL lines and ends with "ALL PASS" or "N FAILED".
@@ -19,7 +20,7 @@ for arg in "$@"; do
     case "$arg" in
         --actions) ACTIONS=1 ;;
         -h | --help)
-            sed -n '2,12p' "$0"
+            sed -n '2,13p' "$0"
             exit 0
             ;;
         *) ONLY+=("$arg") ;;
@@ -61,13 +62,17 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 
 ORDER=(config panel_toggle title_help spinner cli sections_load container_lines container_details
-    icons_images highlights drivers load_on_open actions compose console missing_cli actions_docker)
+    icons_images highlights drivers load_on_open actions actions_visual actions_images compose console missing_cli actions_docker)
 if [ ${#ONLY[@]} -gt 0 ]; then
     ORDER=("${ONLY[@]}")
 fi
 
 TEST_CONTAINER=docker-nvim-test
-cleanup_container() { docker rm -f "$TEST_CONTAINER" >/dev/null 2>&1 || true; }
+TEST_IMAGE=docker-nvim-test:rmi # an extra tag on nginx:alpine: removing it only untags
+cleanup_container() {
+    docker rm -f "$TEST_CONTAINER" >/dev/null 2>&1 || true
+    docker rmi "$TEST_IMAGE" >/dev/null 2>&1 || true
+}
 
 failed=0
 for name in "${ORDER[@]}"; do
@@ -90,11 +95,16 @@ for name in "${ORDER[@]}"; do
             printf '%-20s skipped (a container named %s already exists)\n' "$name" "$TEST_CONTAINER"
             continue
         fi
+        if docker image inspect "$TEST_IMAGE" >/dev/null 2>&1; then
+            printf '%-20s skipped (an image named %s already exists)\n' "$name" "$TEST_IMAGE"
+            continue
+        fi
         if ! docker create --name "$TEST_CONTAINER" nginx:alpine >/dev/null 2>&1; then
             printf '%-20s skipped (could not create %s from nginx:alpine)\n' "$name" "$TEST_CONTAINER"
             continue
         fi
         trap cleanup_container EXIT
+        docker tag nginx:alpine "$TEST_IMAGE"
     fi
 
     out="$(nvim --headless -u NONE -i NONE --cmd "set rtp+=.,$NUI_DIR" --cmd "runtime plugin/docker.lua" \

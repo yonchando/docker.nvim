@@ -616,6 +616,50 @@ function M.containers_in_range(first, last)
     return targets
 end
 
+---@class docker.ImageTarget
+---@field id string What to pass to `docker rmi`: "repo:tag", or the image ID when untagged
+---@field name string Same, for messages
+---@field node_id string The image item's node id (for its spinner)
+
+---The tag identifies the line: several tags can share one image ID, and
+---`docker rmi <ID>` refuses those.
+---@param node docker.TreeNode|nil
+---@return docker.ImageTarget|nil
+local function image_of(node)
+    if not node or node.kind ~= "item" or node.section ~= "images" then
+        return nil
+    end
+    local item = node.item or {}
+    local repo, tag = item.Repository, item.Tag
+    local tagged = repo and tag and repo ~= "" and tag ~= "" and repo ~= "<none>" and tag ~= "<none>"
+    local ref = tagged and (repo .. ":" .. tag) or item.ID
+    return ref and { id = ref, name = ref, node_id = node.id } or nil
+end
+
+---@return docker.ImageTarget|nil
+function M.image_under_cursor()
+    return image_of(node_under_cursor())
+end
+
+---Every image with a line in [first, last], once each, in panel order.
+---@param first integer
+---@param last integer
+---@return docker.ImageTarget[]
+function M.images_in_range(first, last)
+    local targets, seen = {}, {}
+    if not state.tree then
+        return targets
+    end
+    for lnum = first, last do
+        local t = image_of(state.tree:get_node(lnum) --[[@as docker.TreeNode|nil]])
+        if t and not seen[t.id] then
+            seen[t.id] = true
+            table.insert(targets, t)
+        end
+    end
+    return targets
+end
+
 ---Section id of the line under the cursor (header or any line in it); nil on the title.
 ---@return string|nil
 function M.section_under_cursor()

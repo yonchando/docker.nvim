@@ -11,8 +11,8 @@ local NAME = "docker-nvim-test"
 local function lines() return vim.api.nvim_buf_get_lines((panel.handles()), 0, -1, false) end
 local function row(pat) for i, l in ipairs(lines()) do if l:find(pat, 1, true) then return i end end end
 local function idle() vim.wait(30000, function() return spinner.count() == 0 end, 20) end
-local function press(key)
-    local r = row(NAME)
+local function press(key, name)
+    local r = row(name or NAME)
     if not r then return false end
     local _, w = panel.handles(); vim.api.nvim_set_current_win(w); vim.api.nvim_win_set_cursor(w, { r, 0 })
     vim.api.nvim_feedkeys(key, "x", false); idle(); return true
@@ -65,4 +65,14 @@ check("q leaves no shell behind in the container", before == 1 and not vim.api.n
 press("x"); check("x -> exited", docker_state() == "exited" and lines()[row(NAME)]:find("\u{f0159}", 1, true) ~= nil, vim.inspect(lines()[row(NAME)]))
 press("r"); check("r -> running", docker_state() == "running")
 press("d"); check("d (running, confirmed) -> removed", docker_state() == "gone" and row(NAME) == nil)
+
+-- image: a throwaway tag on nginx:alpine, so rmi only untags
+local IMAGE = "docker-nvim-test:rmi"
+local function image_exists(ref)
+    return vim.system({ "docker", "image", "inspect", ref }):wait().code == 0
+end
+local _, iw = panel.handles(); vim.api.nvim_set_current_win(iw)
+vim.api.nvim_win_set_cursor(iw, { row("Images"), 0 }); vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false); idle()
+check("test image tag listed", row(IMAGE) ~= nil and image_exists(IMAGE))
+press("d", IMAGE); check("d on an image -> only that tag removed", row(IMAGE) == nil and not image_exists(IMAGE) and image_exists("nginx:alpine"))
 print(fails == 0 and "ALL PASS" or (fails .. " FAILED"))

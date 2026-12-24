@@ -1,12 +1,14 @@
 ---Container actions for the panel: start / stop / restart / remove / logs / shell.
 ---Start/stop/restart/remove work on the container under the cursor (its line or any
----line under it), or on every container in a visual selection.
+---line under it), or on every container in a visual selection. Remove also works
+---on images.
 
 local M = {}
 
 local state = {
-    ---Containers with an action in flight, by ID → the container's node id; a
-    ---second action on the same container is ignored until the first finishes.
+    ---Containers (by ID) and images (by "repo:tag" or ID) with an action in flight
+    ---→ their node id; a second action on the same one is ignored until the first
+    ---finishes.
     ---Survives panel close/reopen, so the tree can show the spinner again.
     ---@type table<string, string>
     busy = {},
@@ -28,20 +30,29 @@ function M.target()
     return target
 end
 
----Every container the key press is about: the visual selection (any of their
----lines; visual mode is left), else the one under the cursor. Warns when empty.
----@return docker.ContainerTarget[]
-function M.targets()
-    local mode = vim.fn.mode()
-    if not mode:match("^[vV\22]") then
-        local t = M.target()
-        return t and { t } or {}
+---First and last line of the visual selection, leaving visual mode; nil in other modes.
+---@return integer|nil first, integer|nil last
+local function take_selection()
+    if not vim.fn.mode():match("^[vV\22]") then
+        return nil, nil
     end
     local first, last = vim.fn.line("v"), vim.fn.line(".")
     if first > last then
         first, last = last, first
     end
     vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)
+    return first, last
+end
+
+---Every container the key press is about: the visual selection (any of their
+---lines; visual mode is left), else the one under the cursor. Warns when empty.
+---@return docker.ContainerTarget[]
+function M.targets()
+    local first, last = take_selection()
+    if not first or not last then
+        local t = M.target()
+        return t and { t } or {}
+    end
     local targets = require("docker.ui.tree").containers_in_range(first, last)
     if #targets == 0 then
         notify("no container in the selection", vim.log.levels.WARN)
@@ -51,7 +62,7 @@ end
 
 ---@class docker.ActionBatch
 ---@field pending integer Runs not finished yet
----@field names string[] Containers that succeeded
+---@field names string[] Containers or images that succeeded
 ---@field done string e.g. "started"
 ---@field refresh string[] Sections to reload once all runs finished
 
@@ -81,10 +92,10 @@ local function reload(refresh)
     end
 end
 
----Run `docker <args>` for a container with a spinner on its line, report the
----result, then refresh the lists it affects. Returns false when the container
+---Run `docker <args>` for a container or image with a spinner on its line, report the
+---result, then refresh the lists it affects. Returns false when the target
 ---already has an action in flight (nothing is run).
----@param target docker.ContainerTarget
+---@param target docker.ContainerTarget|docker.ImageTarget
 ---@param args string[] e.g. { "stop", id }
 ---@param opts docker.RunOpts
 ---@return boolean
@@ -132,10 +143,10 @@ local function run(target, args, opts)
     return true
 end
 
----Run one action on several containers: per-container spinners and errors, one
+---Run one action on several containers or images: per-target spinners and errors, one
 ---success message and one reload when the last one finishes.
----@param targets docker.ContainerTarget[]
----@param args_of fun(t: docker.ContainerTarget): string[]
+---@param targets docker.ContainerTarget[]|docker.ImageTarget[]
+---@param args_of fun(t: docker.ContainerTarget|docker.ImageTarget): string[]
 ---@param opts docker.RunOpts
 local function run_all(targets, args_of, opts)
     if #targets == 1 then
@@ -188,13 +199,10 @@ function M.restart()
     end, { done = "restarted", refresh = { "containers" }, console = true })
 end
 
----Remove after one y/N confirmation. Running containers are force-removed
----(`rm -f`), and the prompt says so.
-function M.remove()
-    local targets = M.targets()
-    if #targets == 0 then
-        return
-    end
+---Remove containers after one y/N confirmation. Running containers are
+---force-removed (`rm -f`), and the prompt says so.
+---@param targets docker.ContainerTarget[]
+local function remove_containers(targets)
     local running = vim.tbl_filter(function(t)
         return t.state == "running"
     end, targets)
@@ -219,6 +227,43 @@ function M.remove()
     run_all(targets, function(t)
         return t.state == "running" and { "rm", "-f", t.id } or { "rm", t.id }
     end, { done = "removed", refresh = { "containers", "images" } })
+end
+
+---Remove images after one y/N confirmation. Never forced: docker refuses an image
+---that a container uses, and its error is shown.
+---@param targets docker.ImageTarget[]
+local function remove_images(targets)
+    local names = join(vim.tbl_map(function(t)
+        return t.name
+    end, targets))
+    local prompt = #targets == 1 and string.format("Remove image %s?", names)
+        or string.format("Remove %d images (%s)?", #targets, names)
+    if vim.fn.confirm(prompt, "&Yes\n&No", 2) ~= 1 then
+        return
+    end
+    run_all(targets, function(t)
+        return { "rmi", t.id }
+    end, { done = "removed", refresh = { "images" } })
+end
+
+---Remove the container or image under the cursor, or those in the visual
+---selection. A selection with both removes only the containers.
+function M.remove()
+    local tree = require("docker.ui.tree")
+    local first, last = take_selection()
+    local containers, images
+    if first and last then
+        containers, images = tree.containers_in_range(first, last), tree.images_in_range(first, last)
+    else
+        containers, images = { tree.container_under_cursor() }, { tree.image_under_cursor() }
+    end
+    if #containers > 0 then
+        remove_containers(containers)
+    elseif #images > 0 then
+        remove_images(images)
+    else
+        notify("no container or image " .. (first and "in the selection" or "under the cursor"), vim.log.levels.WARN)
+    end
 end
 
 ---Section id → `docker <kind> prune` kind, and the sections to reload afterwards.
@@ -508,7 +553,7 @@ function M.is_busy(id)
     return state.busy[id] ~= nil
 end
 
----Node ids of containers with an action in flight.
+---Node ids of containers, images and sections with an action in flight.
 ---@return string[]
 function M.busy_nodes()
     return vim.tbl_values(state.busy)

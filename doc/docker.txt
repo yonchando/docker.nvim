@@ -179,7 +179,7 @@ Buffer-local mappings in the panel:
   s             Start the container under the cursor  |docker-actions|
   x             Stop it
   r             Restart it
-  d             Remove it (asks first)
+  d             Remove it, or the image under the cursor (asks first)
   l             Follow its logs in a full-width split at the bottom
   T             Open a shell (`sh`) in it, in a split at the bottom
   p             Prune the section under the cursor (asks first)
@@ -295,7 +295,8 @@ Example: >lua
 11. CONTAINER ACTIONS                                         *docker-actions*
 
 These keys act on the container under the cursor: its own line or any line
-under it (Image, Ports, Env, ...). Elsewhere they warn and do nothing.
+under it (Image, Ports, Env, ...). Elsewhere they warn and do nothing, except
+that `d` also removes images and `p` works on any section.
 
 `s`, `x`, `r` and `d` also work in Visual mode (|v|, |V|): they act on every
 container with a line in the selection (headers and other lines are skipped).
@@ -316,6 +317,13 @@ error, then the Containers list refreshes (with any expanded details).
       with `docker rm`. A running one gets a different prompt ("is running.
       Stop and remove it?") and is removed with `docker rm -f`. Images are
       refreshed too, because the image may now be unused.
+
+      On an image line, `d` removes that image with `docker rmi {repo:tag}`
+      (the image ID when it has no tag), after a confirmation. When several
+      tags share one image, only the tag on that line goes. It is never
+      forced: if a container uses the image, Docker's error is shown. In
+      Visual mode it removes every selected image; a selection that also has
+      containers removes only the containers.
 
   l   Logs. Opens a full-width split at the bottom of the editor running
       `docker logs -f --tail {logs.tail}` in a terminal, so new lines stream

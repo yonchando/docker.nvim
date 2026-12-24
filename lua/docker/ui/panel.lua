@@ -166,7 +166,7 @@ local KEYMAPS = {
     },
     {
         keys = { "d" },
-        desc = "Remove container(s) (visual: selection)",
+        desc = "Remove container(s) / image(s) (visual: selection)",
         modes = { "n", "x" },
         fn = function()
             require("docker.actions").remove()
