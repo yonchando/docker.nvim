@@ -118,6 +118,9 @@ docker.setup({opts})
             height = 15,        -- lines
             tail = 200,         -- history lines before following (0 = new only)
         },
+        shell = {               -- container shell split (`T`)
+            height = 15,        -- lines
+        },
         console = {             -- bottom output split |docker-console|
             enabled = true,     -- open it on start / restart / compose up
             height = 12,        -- lines
@@ -154,8 +157,8 @@ docker.setup({opts})
     of strings, `sections` a non-empty list of known ids with no
     duplicates, `load_on_open` a boolean, `reuse_seconds` a non-negative
     integer, `logs.height` a positive integer, `logs.tail` a non-negative
-    integer, `console.enabled` a boolean, `console.height` a positive
-    integer, and every icon a string. Unknown keys (typos) are reported
+    integer, `shell.height` a positive integer, `console.enabled` a
+    boolean, `console.height` a positive integer, and every icon a string. Unknown keys (typos) are reported
     too. Every problem is listed in one warning, and the invalid options
     fall back to their defaults, so the panel still works.
 
@@ -178,6 +181,7 @@ Buffer-local mappings in the panel:
   r             Restart it
   d             Remove it (asks first)
   l             Follow its logs in a full-width split at the bottom
+  T             Open a shell (`sh`) in it, in a split at the bottom
   p             Prune the section under the cursor (asks first)
                 |docker-prune|
   c             Toggle the output console  |docker-console|
@@ -318,6 +322,20 @@ error, then the Containers list refreshes (with any expanded details).
       in. `q` in that split closes it and stops following. Pressing `l`
       again for the same container jumps to its open split. The buffer is
       named `docker-logs://<name>` with 'filetype' `docker-logs`.
+
+  T   Shell. Opens a full-width split at the bottom of the editor running
+      `docker exec -it {container} sh` in a terminal, ready to type
+      (|Terminal-mode|). The container must be running. `exit` or CTRL-D ends
+      the shell and closes the split; so does `q` in Normal mode (CTRL-\
+      CTRL-N first). When the shell cannot start (e.g. the image has no
+      `sh`), the split stays open to show the error. Pressing `T` again for
+      the same container jumps to its open shell. The height is
+      `shell.height`; the buffer is named `docker-shell://<name>` with
+      'filetype' `docker-shell`.
+      Docker does not stop a shell when its client is killed. `q` therefore
+      asks the shell to exit first, but a full-screen program (e.g. `vi`),
+      `:bd!` or quitting Neovim can leave it running in the container until
+      the container stops. Use `exit` to be sure.
 
                                                               *docker-prune*
   p   Prune. Works on any line of a section (header, item, detail line) and

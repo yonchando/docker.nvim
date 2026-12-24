@@ -1,4 +1,4 @@
----Container actions for the panel: start / stop / restart / remove / logs.
+---Container actions for the panel: start / stop / restart / remove / logs / shell.
 ---Start/stop/restart/remove work on the container under the cursor (its line or any
 ---line under it), or on every container in a visual selection.
 
@@ -275,7 +275,7 @@ local function logs_bufname(name)
     return "docker-logs://" .. name
 end
 
----Plugin windows a logs split must not be opened from.
+---Plugin windows a terminal split must not be opened from.
 local PLUGIN_FILETYPES = {
     ["docker-panel"] = true,
     ["docker-compose-panel"] = true,
@@ -300,18 +300,58 @@ local function editor_window()
     return nil
 end
 
----Open (or focus) a bottom terminal split following `cmd` (a `logs -f` command).
----`q` in the split closes it, which stops the follow. Shared by the container
----(`l` in :Docker) and compose service (`l` in :DockerCompose) logs.
----@param bufname string e.g. "docker-logs://web"
----@param cmd string[]
----@param label string For messages, e.g. "web"
-function M.open_logs(bufname, cmd, label)
-    local existing = vim.fn.bufnr(bufname)
-    if existing ~= -1 then
+---Buffer with exactly this name (`bufnr()` also accepts partial matches, so
+---"web" could find the buffer of "web-1").
+---@param name string
+---@return integer|nil
+local function find_buffer(name)
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+        if vim.api.nvim_buf_get_name(buf) == name then
+            return buf
+        end
+    end
+    return nil
+end
+
+---@param job integer|nil
+---@return boolean
+local function job_running(job)
+    return job ~= nil and vim.fn.jobwait({ job }, 0)[1] == -1
+end
+
+---An interactive command that exits this soon with an error never got going.
+local FAILED_START_MS = 1000
+
+---How long `q` waits for a shell to exit by itself before stopping its job.
+local QUIT_GRACE_MS = 500
+local QUIT_RETRY_MS = 100
+
+---@class docker.TerminalOpts
+---@field bufname string e.g. "docker-logs://web"
+---@field cmd string[]
+---@field label string For messages, e.g. "web"
+---@field kind "logs"|"shell" Filetype suffix (`docker-<kind>`) and message text
+---@field height integer Split height in lines
+---@field interactive? boolean Start in insert mode; close the split when the command exits
+
+---Open (or focus) a full-width bottom terminal split running `opts.cmd`.
+---`q` in the split stops the command and closes it.
+---@param opts docker.TerminalOpts
+local function open_terminal(opts)
+    local cmd = opts.cmd
+    local existing = find_buffer(opts.bufname)
+    if existing then
         local win = vim.fn.bufwinid(existing)
+        if opts.interactive then
+            -- A live shell in another tabpage must not be killed: jump to it.
+            -- A dead one (kept open to show its error) is replaced.
+            win = job_running(vim.b[existing].terminal_job_id) and vim.fn.win_findbuf(existing)[1] or -1
+        end
         if win ~= -1 then
             vim.api.nvim_set_current_win(win)
+            if opts.interactive then
+                vim.cmd("startinsert")
+            end
             return
         end
         pcall(vim.api.nvim_buf_delete, existing, { force = true })
@@ -322,14 +362,13 @@ function M.open_logs(bufname, cmd, label)
         return
     end
 
-    local height = require("docker.config").options.logs.height
     -- Start from a normal window so :new copies its options, not the panel's.
     local base = editor_window()
     if base then
         vim.api.nvim_set_current_win(base)
     end
     -- Full editor width at the very bottom, under the editor windows and the panel.
-    vim.cmd("botright " .. height .. "new")
+    vim.cmd("botright " .. opts.height .. "new")
     -- :new opens a fresh empty buffer (what a terminal job needs). Undo window
     -- options it may have copied from a plugin window.
     vim.wo.winfixbuf = false
@@ -338,31 +377,93 @@ function M.open_logs(bufname, cmd, label)
     vim.wo.cursorline = false
     local buf = vim.api.nvim_get_current_buf()
 
+    local closing = false
+    local function wipe()
+        if vim.api.nvim_buf_is_valid(buf) then
+            pcall(vim.api.nvim_buf_delete, buf, { force = true })
+        end
+    end
+
+    local job_opts = vim.empty_dict()
+    if opts.interactive then
+        local started = vim.uv.now()
+        job_opts.on_exit = function(_, code)
+            -- A shell exits with the status of its last command, so an error code
+            -- alone is normal. Stay open only when the shell could not start.
+            local failed = code ~= 0 and ((code >= 125 and code <= 127) or vim.uv.now() - started < FAILED_START_MS)
+            if closing or not failed then
+                vim.schedule(wipe)
+            end
+        end
+    end
+
     local ok, job
     if vim.fn.has("nvim-0.11") == 1 then
-        ok, job = pcall(vim.fn.jobstart, cmd, { term = true })
+        job_opts.term = true
+        ok, job = pcall(vim.fn.jobstart, cmd, job_opts)
     else
-        ok, job = pcall(vim.fn.termopen, cmd)
+        ok, job = pcall(vim.fn.termopen, cmd, job_opts)
     end
     if not ok or job <= 0 then
         pcall(vim.api.nvim_buf_delete, buf, { force = true })
-        notify("could not start logs for " .. label, vim.log.levels.ERROR)
+        notify("could not start " .. opts.kind .. " for " .. opts.label, vim.log.levels.ERROR)
         return
     end
 
-    pcall(vim.api.nvim_buf_set_name, buf, bufname)
+    pcall(vim.api.nvim_buf_set_name, buf, opts.bufname)
     vim.bo[buf].bufhidden = "wipe"
     vim.bo[buf].buflisted = false
-    vim.bo[buf].filetype = "docker-logs"
+    vim.bo[buf].filetype = "docker-" .. opts.kind
     vim.wo.number = false
     vim.wo.relativenumber = false
     vim.wo.signcolumn = "no"
     vim.wo.winfixheight = true
     vim.keymap.set("n", "q", function()
+        if opts.interactive and not closing and job_running(job) then
+            -- Killing the `docker exec` client leaves the shell running in the
+            -- container, so ask it to exit first: Ctrl-C (drop the current line or
+            -- command), then Ctrl-D. Repeated for nested shells and for a shell that
+            -- is still starting. on_exit wipes the buffer.
+            closing = true
+            local deadline = vim.uv.now() + QUIT_GRACE_MS
+            local function ask()
+                if not job_running(job) then
+                    return
+                end
+                if vim.uv.now() >= deadline then
+                    pcall(vim.fn.jobstop, job)
+                    wipe()
+                    return
+                end
+                pcall(vim.fn.chansend, job, "\3\4")
+                vim.defer_fn(ask, QUIT_RETRY_MS)
+            end
+            ask()
+            return
+        end
         pcall(vim.fn.jobstop, job)
-        pcall(vim.api.nvim_buf_delete, buf, { force = true })
-    end, { buffer = buf, nowait = true, desc = "Close docker logs" })
-    vim.cmd("normal! G") -- follow: terminal output scrolls while the cursor is on the last line
+        wipe()
+    end, { buffer = buf, nowait = true, desc = "Close docker " .. opts.kind })
+    if opts.interactive then
+        vim.cmd("startinsert")
+    else
+        vim.cmd("normal! G") -- follow: terminal output scrolls while the cursor is on the last line
+    end
+end
+
+---Open (or focus) a bottom split following `cmd` (a `logs -f` command). Shared by
+---the container (`l` in :Docker) and compose service (`l` in :DockerCompose) logs.
+---@param bufname string e.g. "docker-logs://web"
+---@param cmd string[]
+---@param label string For messages, e.g. "web"
+function M.open_logs(bufname, cmd, label)
+    open_terminal({
+        bufname = bufname,
+        cmd = cmd,
+        label = label,
+        kind = "logs",
+        height = require("docker.config").options.logs.height,
+    })
 end
 
 ---Open (or focus) a bottom split following `docker logs -f` for the container.
@@ -371,6 +472,34 @@ function M.logs()
     if t then
         M.open_logs(logs_bufname(t.name), M._logs_cmd(t.id), t.name)
     end
+end
+
+---Command for the shell terminal. A test hook can replace it.
+---@param id string
+---@return string[]
+function M._shell_cmd(id)
+    return { "docker", "exec", "-it", id, "sh" }
+end
+
+---Open (or focus) a bottom split with `sh` in the container (running ones only).
+function M.shell()
+    local t = M.target()
+    if not t then
+        return
+    end
+    if t.state ~= "running" then
+        local why = t.state == "paused" and " is paused" or " is not running (press s to start it)"
+        notify(t.name .. why, vim.log.levels.WARN)
+        return
+    end
+    open_terminal({
+        bufname = "docker-shell://" .. t.name,
+        cmd = M._shell_cmd(t.id),
+        label = t.name,
+        kind = "shell",
+        height = require("docker.config").options.shell.height,
+        interactive = true,
+    })
 end
 
 ---@param id string

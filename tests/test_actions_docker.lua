@@ -33,6 +33,35 @@ vim.wait(5000, function() return table.concat(vim.api.nvim_buf_get_lines(lb, 0, 
 check("l shows real nginx logs", vim.bo[lb].buftype == "terminal" and table.concat(vim.api.nvim_buf_get_lines(lb, 0, -1, false), "\n"):find("nginx", 1, true) ~= nil)
 vim.cmd("stopinsert"); vim.api.nvim_feedkeys("q", "x", false); vim.wait(200)
 check("logs closed", not vim.api.nvim_buf_is_valid(lb))
+
+-- shell
+local function sh_count() -- `sh` processes started by `docker exec` (parent outside the container: PPID 0)
+    local r = vim.system({ "docker", "top", NAME, "-eo", "pid,args" }, { text = true }):wait()
+    local n = 0
+    for l in r.stdout:gmatch("[^\n]+") do if l:match("^%s*%d+%s+sh%s*$") then n = n + 1 end end
+    return n
+end
+local function open_shell()
+    press("T")
+    local b = vim.api.nvim_get_current_buf()
+    vim.wait(5000, function() return sh_count() == 1 end, 100)
+    return b, vim.b[b].terminal_job_id
+end
+local sb, sj = open_shell()
+vim.wait(5000, function() return vim.api.nvim_buf_get_lines(sb, 0, 1, false)[1]:find("#", 1, true) ~= nil end) -- prompt
+vim.wait(300) -- busybox sh asks for the cursor position first and drops input typed meanwhile
+vim.fn.chansend(sj, "echo in-$((40+2)); test -t 0 && echo tty-ok\n")
+local function stext() return table.concat(vim.api.nvim_buf_get_lines(sb, 0, -1, false), "\n") end
+vim.wait(5000, function() return stext():find("\ntty-ok", 1, true) ~= nil end)
+check("T runs sh in the container with a tty", stext():find("in-42", 1, true) ~= nil and stext():find("\ntty-ok", 1, true) ~= nil, stext())
+vim.fn.chansend(sj, "exit\n")
+vim.wait(5000, function() return not vim.api.nvim_buf_is_valid(sb) and sh_count() == 0 end, 100)
+check("exit closes the shell split", not vim.api.nvim_buf_is_valid(sb) and sh_count() == 0)
+sb = open_shell() -- no wait for the prompt: q must also work on a shell that is still starting
+local before = sh_count()
+vim.cmd("stopinsert"); vim.api.nvim_feedkeys("q", "x", false)
+vim.wait(5000, function() return not vim.api.nvim_buf_is_valid(sb) and sh_count() == 0 end, 100)
+check("q leaves no shell behind in the container", before == 1 and not vim.api.nvim_buf_is_valid(sb) and sh_count() == 0, before .. " -> " .. sh_count())
 press("x"); check("x -> exited", docker_state() == "exited" and lines()[row(NAME)]:find("\u{f0159}", 1, true) ~= nil, vim.inspect(lines()[row(NAME)]))
 press("r"); check("r -> running", docker_state() == "running")
 press("d"); check("d (running, confirmed) -> removed", docker_state() == "gone" and row(NAME) == nil)

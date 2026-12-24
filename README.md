@@ -31,7 +31,7 @@ A Neovim side panel for browsing Docker **containers**, **images**, **volumes** 
 - Containers expand into their **Image**, **Ports**, **Networks**, **Volumes** and **Env** (from `docker inspect`)
 - Results are cached; `R` refreshes the section or container under the cursor
 - Errors (daemon down, permission denied, …) show inline under the header
-- Start, stop, restart and remove containers, and follow their logs in a split
+- Start, stop, restart and remove containers, follow their logs in a split, and open a shell in them
 - Start / restart and `compose up` stream their output into a bottom **docker-console** split (`c` / `:DockerConsole` toggles it, `<C-c>` cancels); a running command keeps its spinner when you close and reopen a panel, and quitting Neovim cancels commands still in progress
 - `?` shows the keymaps
 - `:DockerCompose` opens a **Docker-Compose** panel for the compose file in the current buffer (any name; validated with `docker compose config`): its **Services** with state, `s` runs `docker compose up -d <service>` (skipped when it is already running), `r` restarts it (`down` then `up -d`)
@@ -83,6 +83,7 @@ require("docker").setup({
     load_on_open = true, -- load all sections when the panel opens (false: on first expand)
     reuse_seconds = 10, -- reopen within 10s reuses results (0 = always reload)
     logs = { height = 15, tail = 200 }, -- logs split height, history lines before following
+    shell = { height = 15 }, -- container shell split height
     console = { enabled = true, height = 12 }, -- bottom output split for start/restart/compose up
     icons = { -- "" hides an icon; defaults need a Nerd Font
         docker = "󰡨",
@@ -114,6 +115,7 @@ Lists (`sections`, `spinner.frames`) replace the defaults instead of merging, e.
 | `s` / `x` / `r` | Start (skipped when already running) / stop / restart the container under the cursor, or every container in a visual selection |
 | `d` | Remove the container(s) under the cursor or in the visual selection (asks once; running ones are force-removed) |
 | `l` | Follow the container's logs in a split (`q` closes it) |
+| `T` | Open a shell (`docker exec -it … sh`) in the running container, in a bottom split (`exit` closes it, or `<C-\><C-n>` then `q`) |
 | `p` | Prune the section under the cursor: stopped containers, dangling images, unused anonymous volumes or unused networks (asks first) |
 | `c` | Toggle the docker-console output split (`q` closes it, `<C-c>` cancels the running command) |
 | `:DockerConsole` | Toggle the docker-console split from anywhere |

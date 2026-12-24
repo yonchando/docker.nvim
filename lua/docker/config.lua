@@ -27,6 +27,9 @@ local M = {}
 ---@field height? integer Logs split height in lines (default 15)
 ---@field tail? integer Lines of history before following (default 200; 0 = only new lines)
 
+---@class docker.ShellConfig
+---@field height? integer Shell split height in lines (default 15)
+
 ---@class docker.Config
 ---@field width? integer|string Panel width: columns, or a percentage of the editor ("33%")
 ---@field position? "right"|"left" Panel side
@@ -34,6 +37,7 @@ local M = {}
 ---@field sections? string[] Section ids, in display order
 ---@field load_on_open? boolean Load every section when the panel opens (default true); false = load on expand only
 ---@field logs? docker.LogsConfig Container logs split (`l` in the panel)
+---@field shell? docker.ShellConfig Container shell split (`T` in the panel)
 ---@field console? docker.ConsoleConfig Bottom output split for start / compose up
 ---@field reuse_seconds? integer On open, skip sections loaded less than this many seconds ago (0 = always reload)
 ---@field icons? docker.IconsConfig Icons; "" hides one. Defaults need a Nerd Font
@@ -55,6 +59,9 @@ M.defaults = {
     logs = {
         height = 15,
         tail = 200,
+    },
+    shell = {
+        height = 15,
     },
     console = {
         enabled = true,
@@ -166,6 +173,7 @@ local rules = {
     { path = "reuse_seconds", check = is_nonneg_int, expected = "a non-negative integer (seconds)" },
     { path = "logs.height", check = is_pos_int, expected = "a positive integer (lines)" },
     { path = "logs.tail", check = is_nonneg_int, expected = "a non-negative integer (lines)" },
+    { path = "shell.height", check = is_pos_int, expected = "a positive integer (lines)" },
     {
         path = "console.enabled",
         check = function(v)

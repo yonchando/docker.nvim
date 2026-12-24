@@ -128,10 +128,10 @@ check("  spinner gone after", not tree.is_loading("section:networks"))
 press("?", row("web"))
 local help = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"); vim.api.nvim_feedkeys("q", "x", false)
 local all = true
-for _, d in ipairs({ "Start container", "Stop container", "Restart container", "Remove container", "Container logs", "Prune section" }) do
+for _, d in ipairs({ "Start container", "Stop container", "Restart container", "Remove container", "Container logs", "Prune section", "Shell in container" }) do
     if not help:find(d, 1, true) then all = false end
 end
-check("? help lists the 6 action keys", all, help)
+check("? help lists the 7 action keys", all, help)
 
 -- logs, with a fake command
 actions._logs_cmd = function() return { "sh", "-c", "echo hello-logs; sleep 30" } end
@@ -155,9 +155,62 @@ vim.api.nvim_feedkeys("q", "x", false); vim.wait(100)
 check("q closes logs, job stopped", not vim.api.nvim_buf_is_valid(lb) and not vim.api.nvim_win_is_valid(lw) and vim.fn.jobwait({ job }, 0)[1] ~= -1, tostring(vim.fn.jobwait({ job }, 0)[1]))
 check("panel still open", panel.is_open())
 
+-- shell, with a fake command
+check("shell command = docker exec -it <ID> sh", vim.deep_equal(actions._shell_cmd("aaa111"), { "docker", "exec", "-it", "aaa111", "sh" }))
+local function text(b) return table.concat(vim.api.nvim_buf_get_lines(b, 0, -1, false), "\n") end
+local function gone(b) vim.wait(3000, function() return not vim.api.nvim_buf_is_valid(b) end, 10); return not vim.api.nvim_buf_is_valid(b) end
+local shell_ids = {}
+local function shells() return #vim.tbl_filter(function(b) return vim.api.nvim_buf_get_name(b):find("docker-shell://", 1, true) ~= nil end, vim.api.nvim_list_bufs()) end
+actions._shell_cmd = function(id) table.insert(shell_ids, id); return { "sh", "-c", "echo ready; read x; echo got-$x; read y; exit 3" } end
+notes = {}
+local nwins = #vim.api.nvim_list_wins()
+press("T", row("db"))
+check("T on a stopped container only warns", #shell_ids == 0 and #vim.api.nvim_list_wins() == nwins and notes[1] and notes[1][1]:find("db is not running", 1, true) ~= nil and notes[1][2] == vim.log.levels.WARN, vim.inspect(notes))
+notes = {}
+press("T", row("Images"))
+check("T off a container warns", #shell_ids == 0 and notes[1] and notes[1][1]:find("no container", 1, true) ~= nil, vim.inspect(notes))
+press("T", row("web"))
+local sw, sb = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
+vim.wait(2000, function() return text(sb):find("ready", 1, true) ~= nil end)
+check("T opens a terminal for the container", vim.deep_equal(shell_ids, { "aaa111" }) and vim.api.nvim_buf_get_name(sb) == "docker-shell://web" and vim.bo[sb].filetype == "docker-shell" and vim.bo[sb].buftype == "terminal")
+check("  full-width bottom split, height 15", vim.api.nvim_win_get_width(sw) == vim.o.columns and vim.api.nvim_win_get_height(sw) == 15)
+press("T", row("web"))
+check("T again focuses the same shell", vim.api.nvim_get_current_win() == sw and vim.api.nvim_get_current_buf() == sb and shells() == 1)
+vim.cmd("tabnew")
+actions.target = (function(orig) return function() actions.target = orig; return { id = "aaa111", name = "web", state = "running" } end end)(actions.target)
+actions.shell()
+check("T from another tab jumps to the live shell", vim.api.nvim_get_current_win() == sw and vim.api.nvim_get_current_buf() == sb and shells() == 1)
+vim.cmd("tabonly")
+vim.fn.chansend(vim.b[sb].terminal_job_id, "hi\n")
+vim.wait(2000, function() return text(sb):find("got-hi", 1, true) ~= nil end)
+check("shell receives input", text(sb):find("got-hi", 1, true) ~= nil)
+vim.wait(1100) -- past the "could not start" window
+vim.fn.chansend(vim.b[sb].terminal_job_id, "\n")
+check("exit closes the split, even with status 3", gone(sb) and not vim.api.nvim_win_is_valid(sw))
+
+actions._shell_cmd = function() return { "sh", "-c", "echo no-such-sh; exit 127" } end
+press("T", row("web"))
+local eb = vim.api.nvim_get_current_buf()
+local ejob = vim.b[eb].terminal_job_id
+vim.fn.jobwait({ ejob }, 2000); vim.wait(100)
+check("failed start keeps the split with its error", vim.api.nvim_buf_is_valid(eb) and text(eb):find("no-such-sh", 1, true) ~= nil)
+actions._shell_cmd = function() return { "sh", "-c", "trap '' INT; sleep 30" } end -- ignores Ctrl-C/Ctrl-D
+press("T", row("web"))
+local nb = vim.api.nvim_get_current_buf()
+check("T again replaces the failed one", nb ~= eb and not vim.api.nvim_buf_is_valid(eb))
+local njob = vim.b[nb].terminal_job_id
+vim.cmd("stopinsert"); vim.api.nvim_feedkeys("q", "x", false)
+check("q closes a shell that will not exit, job stopped", gone(nb) and vim.fn.jobwait({ njob }, 0)[1] ~= -1)
+-- A name that is a prefix of an open one must not focus that one.
+actions.open_logs("docker-logs://api-1", { "sleep", "30" }, "api-1")
+local api1 = vim.api.nvim_get_current_buf()
+actions.open_logs("docker-logs://api", { "sleep", "30" }, "api")
+check("api does not reuse the split of api-1", vim.api.nvim_get_current_buf() ~= api1 and vim.api.nvim_buf_is_valid(api1))
+
 -- config
 local c = require("docker.config")
 check("logs.height=0 -> default", #c.setup({ logs = { height = 0 } }) == 1 and c.options.logs.height == 15)
 check("logs.tail=-1 -> default", #c.setup({ logs = { tail = -1 } }) == 1 and c.options.logs.tail == 200)
 check("logs.tail=0 valid", #c.setup({ logs = { tail = 0 } }) == 0)
+check("shell.height=0 -> default", #c.setup({ shell = { height = 0 } }) == 1 and c.options.shell.height == 15)
 print(fails == 0 and "ALL PASS" or (fails .. " FAILED"))

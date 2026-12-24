@@ -187,6 +187,13 @@ local KEYMAPS = {
         end,
     },
     {
+        keys = { "T" },
+        desc = "Shell in container (sh)",
+        fn = function()
+            require("docker.actions").shell()
+        end,
+    },
+    {
         keys = { "c" },
         desc = "Toggle output console",
         fn = function()
